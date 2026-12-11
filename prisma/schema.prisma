@@ -1,0 +1,222 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== TENANT & USER MANAGEMENT ====================
+
+model Distributor {
+  id        String   @id @default(cuid())
+  name      String   @db.VarChar(255)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  users           User[]
+  products        Product[]
+  customers       Customer[]
+  sales           Sale[]
+  payments        Payment[]
+  inventoryMoves  InventoryMovement[]
+
+  @@map("distributors")
+}
+
+model User {
+  id            String   @id @default(cuid())
+  distributorId String
+  name          String   @db.VarChar(255)
+  email         String   @unique @db.VarChar(255)
+  passwordHash  String   @db.VarChar(255)
+  role          UserRole @default(STAFF)
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  distributor Distributor @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  @@unique([distributorId, email])
+  @@index([distributorId])
+  @@map("users")
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  STAFF
+}
+
+// ==================== PRODUCTS & INVENTORY ====================
+
+model Product {
+  id            String   @id @default(cuid())
+  distributorId String
+  sku           String   @db.VarChar(100)
+  name          String   @db.VarChar(255)
+  unit          String   @db.VarChar(50) // kg, L, unit, dozen, etc.
+  stock         Float    @default(0)
+  costPrice     Float    // Precio de costo
+  salePrice     Float    // Precio de venta
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  distributor Distributor @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  // Relations
+  inventoryMoves InventoryMovement[]
+  saleItems      SaleItem[]
+
+  @@unique([distributorId, sku])
+  @@index([distributorId])
+  @@index([active])
+  @@map("products")
+}
+
+model InventoryMovement {
+  id            String               @id @default(cuid())
+  distributorId String
+  productId     String
+  type          InventoryMovType
+  quantity      Float
+  note          String?              @db.Text
+  createdAt     DateTime             @default(now())
+
+  distributor Distributor @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+  product     Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([distributorId])
+  @@index([productId])
+  @@index([createdAt])
+  @@map("inventory_movements")
+}
+
+enum InventoryMovType {
+  IN          // Entrada (compra, devolución)
+  OUT         // Salida (venta, daño)
+  ADJUSTMENT  // Ajuste manual
+}
+
+// ==================== CUSTOMERS ====================
+
+model Customer {
+  id              String          @id @default(cuid())
+  distributorId   String
+  businessName    String          @db.VarChar(255)
+  businessType    BusinessType
+  phone           String?         @db.VarChar(20)
+  email           String?         @db.VarChar(255)
+  address         String?         @db.Text
+  creditBalance   Float           @default(0) // Saldo de crédito disponible
+  creditLimit     Float           @default(0)  // Límite de crédito
+  active          Boolean         @default(true)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  distributor Distributor @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  // Relations
+  sales    Sale[]
+  payments Payment[]
+
+  @@unique([distributorId, email])
+  @@index([distributorId])
+  @@index([businessType])
+  @@map("customers")
+}
+
+enum BusinessType {
+  RESTAURANT
+  SALSAMENTARIA
+  COMIDA_RAPIDA
+  OTRO
+}
+
+// ==================== SALES & PAYMENTS ====================
+
+model Sale {
+  id              String     @id @default(cuid())
+  distributorId   String
+  customerId      String
+  totalAmount     Float      // Total de la venta
+  paidAmount      Float      @default(0) // Cantidad pagada
+  status          SaleStatus @default(PENDING)
+  note            String?    @db.Text
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  distributor Distributor @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+  customer    Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  // Relations
+  items    SaleItem[]
+  payments Payment[]
+
+  @@index([distributorId])
+  @@index([customerId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("sales")
+}
+
+enum SaleStatus {
+  PENDING     // En proceso
+  PAID        // Pagada completamente
+  PARTIAL     // Pagada parcialmente
+  CREDIT      // A crédito
+  CANCELLED   // Cancelada
+}
+
+model SaleItem {
+  id        String @id @default(cuid())
+  saleId    String
+  productId String
+  quantity  Float
+  unitPrice Float  // Precio unitario al momento de la venta
+  subtotal  Float  // quantity * unitPrice
+
+  sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([saleId])
+  @@index([productId])
+  @@map("sale_items")
+}
+
+model Payment {
+  id            String        @id @default(cuid())
+  distributorId String
+  saleId        String
+  customerId    String
+  amount        Float
+  method        PaymentMethod
+  note          String?       @db.Text
+  paidAt        DateTime      @default(now())
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  distributor Distributor @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+  sale        Sale        @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  customer    Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([distributorId])
+  @@index([customerId])
+  @@index([saleId])
+  @@index([paidAt])
+  @@map("payments")
+}
+
+enum PaymentMethod {
+  CASH
+  TRANSFER
+  CHECK
+  CARD
+  CREDIT
+}
