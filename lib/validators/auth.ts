@@ -1,18 +1,22 @@
 import { z } from 'zod'
 
 export const LoginSchema = z.object({
-  email: z.string().email('Email inválido'),
-  password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres'),
-})
+  email: z.string().trim().email('Correo inválido').max(255).transform((value) => value.toLowerCase()),
+  password: z.string().min(1, 'Contraseña requerida').refine(
+    (value) => new TextEncoder().encode(value).length <= 72,
+    'La contraseña no puede superar 72 bytes',
+  ),
+}).strict()
 
 export type LoginInput = z.infer<typeof LoginSchema>
 
 export const RegisterSchema = z.object({
-  name: z.string().min(2, 'El nombre debe tener al menos 2 caracteres'),
-  email: z.string().email('Email inválido'),
-  password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres'),
+  distributorName: z.string().trim().min(2).max(255),
+  name: z.string().trim().min(2).max(255),
+  email: z.string().trim().email().max(255).transform((value) => value.toLowerCase()),
+  password: z.string().min(12).refine((value) => new TextEncoder().encode(value).length <= 72),
   confirmPassword: z.string(),
-}).refine((data) => data.password === data.confirmPassword, {
+}).strict().refine((data) => data.password === data.confirmPassword, {
   message: 'Las contraseñas no coinciden',
   path: ['confirmPassword'],
 })

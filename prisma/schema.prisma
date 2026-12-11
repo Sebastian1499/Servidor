@@ -15,6 +15,7 @@ datasource db {
 model Distributor {
   id        String   @id @default(cuid())
   name      String   @db.VarChar(255)
+  active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -37,6 +38,8 @@ model User {
   passwordHash  String   @db.VarChar(255)
   role          UserRole @default(STAFF)
   active        Boolean  @default(true)
+  isSuperAdmin  Boolean  @default(false)
+  sessionVersion Int     @default(0)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -114,7 +117,7 @@ model Customer {
   phone           String?         @db.VarChar(20)
   email           String?         @db.VarChar(255)
   address         String?         @db.Text
-  creditBalance   Float           @default(0) // Saldo de crédito disponible
+  creditBalance   Float           @default(0) // Deuda pendiente del cliente
   creditLimit     Float           @default(0)  // Límite de crédito
   active          Boolean         @default(true)
   createdAt       DateTime        @default(now())

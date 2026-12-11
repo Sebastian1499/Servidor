@@ -75,7 +75,7 @@ Actualizar Balance de Crédito del Cliente
 ```
 Cliente
     ├─ creditLimit (Límite permitido)
-    ├─ creditBalance (Crédito disponible)
+    ├─ creditBalance (Deuda pendiente)
     └─ Pagos registrados
          ↓
     Validar antes de crear venta a crédito
@@ -154,5 +154,5 @@ Se han creado índices en:
 
 4. **Validaciones de negocio**:
    - Stock suficiente antes de crear venta
-   - Crédito disponible para ventas a crédito
+   - Deuda pendiente acumulada por ventas a crédito
    - Pago no puede exceder monto total de venta

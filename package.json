@@ -4,17 +4,22 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -H 127.0.0.1",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "db:push": "prisma db push",
-    "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev",
-    "db:studio": "prisma studio"
+    "db:push": "node scripts/prisma.mjs db push",
+    "db:generate": "node scripts/prisma.mjs generate",
+    "db:migrate": "node scripts/prisma.mjs migrate dev",
+    "db:studio": "node scripts/prisma.mjs studio",
+    "setup:admin": "node scripts/setup-admin.mjs"
   },
   "dependencies": {
     "next": "^15.0.0",
+    "@next/env": "^15.0.0",
+    "bcryptjs": "^3.0.2",
+    "jose": "^5.9.6",
+    "decimal.js": "^10.5.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "@prisma/client": "^6.0.0",
