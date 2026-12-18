@@ -11,7 +11,7 @@ export const ProcessPaymentSchema = z.object({
 }).strict()
 
 export const CreateSaleSchema = z.object({
-  customerId: z.string().min(1, 'Cliente requerido'),
+  customerId: z.string().min(1, 'Cliente inválido').optional(),
   items: z.array(z.object({
     productId: z.string().min(1, 'Producto requerido'),
     quantity: z.number().finite().positive('La cantidad debe ser mayor a 0'),

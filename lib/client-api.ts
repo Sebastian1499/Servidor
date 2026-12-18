@@ -17,14 +17,14 @@ export interface CustomerOption {
 export interface SaleRecord {
   id: string
   createdAt: string
-  customer: { businessName: string }
+  customer: { businessName: string } | null
   totalAmount: number
   paidAmount: number
   status: 'PENDING' | 'PAID' | 'PARTIAL' | 'CREDIT' | 'CANCELLED'
 }
 
 export interface OutstandingSale extends Omit<SaleRecord, 'customer'> {
-  customer: { id: string; businessName: string }
+  customer: { id: string; businessName: string } | null
 }
 
 export interface PaymentResult {

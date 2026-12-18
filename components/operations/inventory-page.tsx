@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { apiRequest, errorMessage, formatAmount, type ProductOption } from '@/lib/client-api'
 import { EmptyState, inputClass, labelClass, Notice, PageHeading, primaryButton, secondaryButton, tableCell, tableHeading } from './ui'
 
-export function InventoryPage() {
+export function InventoryPage({ canManage }: { canManage: boolean }) {
   const [products, setProducts] = useState<ProductOption[]>([])
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
@@ -85,25 +85,29 @@ export function InventoryPage() {
   return (
     <>
       <PageHeading eyebrow="Operación diaria" title="Inventario" description="Consulta tus productos y mantén las existencias al día."
-        actions={<>
+        actions={canManage ? <>
           <button type="button" className={secondaryButton} disabled={saving} onClick={() => setPanel(panel === 'movement' ? null : 'movement')}>Registrar movimiento</button>
           <button type="button" className={primaryButton} disabled={saving} onClick={() => setPanel(panel === 'product' ? null : 'product')}>+ Nuevo producto</button>
-        </>} />
+        </> : undefined} />
       {error && <Notice message={error} />}
       {success && <Notice kind="success" message={success} />}
 
       {panel === 'product' && (
         <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="product-title">
           <div className="mb-5 flex items-start justify-between gap-4">
-            <div><h2 id="product-title" className="text-lg font-semibold">Nuevo producto</h2><p className="mt-1 text-sm text-slate-500">El producto se crea con stock inicial de cero.</p></div>
+            <div>
+              <h2 id="product-title" className="text-lg font-semibold">Nuevo producto</h2>
+              <p className="mt-1 text-sm text-slate-500">Registra cada presentación por separado, con su propio SKU, precio y stock. El stock inicial es cero.</p>
+              <p className="mt-1 text-sm text-slate-500">Ejemplo: «Papa, caja x 4 bolsas de 2,5» y «Papa, bolsa de 2,5». No se convierten existencias automáticamente.</p>
+            </div>
             <button type="button" onClick={() => setPanel(null)} disabled={saving} className="text-sm text-slate-500 hover:text-slate-900">Cerrar</button>
           </div>
           <form onSubmit={submitProduct} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <label className={labelClass}>SKU<input name="sku" className={inputClass} required maxLength={100} /></label>
-            <label className={`${labelClass} lg:col-span-2`}>Nombre<input name="name" className={inputClass} required maxLength={255} /></label>
-            <label className={labelClass}>Unidad<input name="unit" className={inputClass} required maxLength={50} placeholder="kg, unidad..." /></label>
-            <label className={labelClass}>Precio de costo<input name="costPrice" className={inputClass} type="number" min="0.01" max="90071992547409" step="0.01" required /></label>
-            <label className={labelClass}>Precio de venta<input name="salePrice" className={inputClass} type="number" min="0.01" max="90071992547409" step="0.01" required /></label>
+            <label className={`${labelClass} lg:col-span-2`}>Nombre y contenido<input name="name" className={inputClass} required maxLength={255} placeholder="Ej. Papa, caja x 4 bolsas de 2,5" /></label>
+            <label className={labelClass}>Presentación<input name="unit" className={inputClass} required maxLength={50} placeholder="Ej. caja o bolsa" /></label>
+            <label className={labelClass}>Costo por presentación<input name="costPrice" className={inputClass} type="number" min="0.01" max="90071992547409" step="0.01" required /></label>
+            <label className={labelClass}>Venta por presentación<input name="salePrice" className={inputClass} type="number" min="0.01" max="90071992547409" step="0.01" required /></label>
             <div className="flex items-end sm:col-span-2 lg:col-span-4"><button className={primaryButton} disabled={saving}>{saving ? 'Guardando...' : 'Crear producto'}</button></div>
           </form>
         </section>
@@ -112,7 +116,7 @@ export function InventoryPage() {
       {panel === 'movement' && (
         <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="movement-title">
           <div className="mb-5 flex items-start justify-between gap-4">
-            <div><h2 id="movement-title" className="text-lg font-semibold">Movimiento de stock</h2><p className="mt-1 text-sm text-slate-500">Registra una entrada o corrige las existencias.</p></div>
+            <div><h2 id="movement-title" className="text-lg font-semibold">Movimiento de stock</h2><p className="mt-1 text-sm text-slate-500">Registra una entrada o corrige las existencias de la presentación seleccionada. Cada presentación se ajusta por separado.</p></div>
             <button type="button" onClick={() => setPanel(null)} disabled={saving} className="text-sm text-slate-500 hover:text-slate-900">Cerrar</button>
           </div>
           <form onSubmit={submitMovement} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -132,7 +136,7 @@ export function InventoryPage() {
         </div>
         {loading ? <EmptyState>Cargando inventario...</EmptyState> : !loaded ? <EmptyState>No se pudo cargar el inventario.</EmptyState> : visible.length === 0 ? <EmptyState>{search ? 'No hay productos que coincidan con la búsqueda.' : 'Aún no hay productos activos.'}</EmptyState> : (
           <div className="overflow-x-auto"><table className="w-full">
-            <thead className="bg-slate-50"><tr>{['SKU', 'Producto', 'Unidad', 'Stock actual', 'Costo', 'Precio de venta'].map((h) => <th key={h} scope="col" className={tableHeading}>{h}</th>)}</tr></thead>
+            <thead className="bg-slate-50"><tr>{['SKU', 'Producto', 'Presentación', 'Stock actual', 'Costo', 'Precio de venta'].map((h) => <th key={h} scope="col" className={tableHeading}>{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">{visible.map((product) => <tr key={product.id}>
               <td className={`${tableCell} font-mono text-xs`}>{product.sku}</td><td className={`${tableCell} font-semibold text-slate-900`}>{product.name}</td>
               <td className={tableCell}>{product.unit}</td><td className={tableCell}><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${product.stock <= 0 ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{product.stock}</span></td>

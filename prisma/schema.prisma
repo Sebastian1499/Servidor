@@ -65,8 +65,8 @@ model Product {
   name          String   @db.VarChar(255)
   unit          String   @db.VarChar(50) // kg, L, unit, dozen, etc.
   stock         Float    @default(0)
-  costPrice     Float    // Precio de costo
-  salePrice     Float    // Precio de venta
+  costPrice     Decimal  @db.Decimal(65, 2) // Precio de costo
+  salePrice     Decimal  @db.Decimal(65, 2) // Precio de venta
   active        Boolean  @default(true)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -117,8 +117,8 @@ model Customer {
   phone           String?         @db.VarChar(20)
   email           String?         @db.VarChar(255)
   address         String?         @db.Text
-  creditBalance   Float           @default(0) // Deuda pendiente del cliente
-  creditLimit     Float           @default(0)  // Límite de crédito
+  creditBalance   Decimal         @default(0) @db.Decimal(65, 2) // Deuda pendiente del cliente
+  creditLimit     Decimal         @default(0) @db.Decimal(65, 2) // Límite de crédito
   active          Boolean         @default(true)
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
@@ -142,21 +142,56 @@ enum BusinessType {
   OTRO
 }
 
+model RegistrationRequest {
+  id              String   @id @default(cuid())
+  distributorName String   @db.VarChar(255)
+  name            String   @db.VarChar(255)
+  email           String   @unique @db.VarChar(255)
+  passwordHash    String
+  createdAt       DateTime @default(now())
+
+  @@map("registration_requests")
+}
+
+model AuthRateLimit {
+  key       String   @id @db.VarChar(64)
+  attempts  Int
+  expiresAt DateTime @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("auth_rate_limits")
+}
+
+model SupportAudit {
+  id            String   @id @default(cuid())
+  actorId       String
+  action        String
+  distributorId String?
+  userId        String?
+  requestId     String?
+  active        Boolean?
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorId])
+  @@map("support_audit")
+}
+
 // ==================== SALES & PAYMENTS ====================
 
 model Sale {
   id              String     @id @default(cuid())
   distributorId   String
-  customerId      String
-  totalAmount     Float      // Total de la venta
-  paidAmount      Float      @default(0) // Cantidad pagada
+  customerId      String?
+  totalAmount     Decimal    @db.Decimal(65, 2) // Total de la venta
+  paidAmount      Decimal    @default(0) @db.Decimal(65, 2) // Cantidad pagada
   status          SaleStatus @default(PENDING)
   note            String?    @db.Text
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
 
   distributor Distributor @relation(fields: [distributorId], references: [id], onDelete: Cascade)
-  customer    Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customer    Customer?   @relation(fields: [customerId], references: [id], onDelete: Restrict)
 
   // Relations
   items    SaleItem[]
@@ -182,8 +217,8 @@ model SaleItem {
   saleId    String
   productId String
   quantity  Float
-  unitPrice Float  // Precio unitario al momento de la venta
-  subtotal  Float  // quantity * unitPrice
+  unitPrice Decimal @db.Decimal(65, 2) // Precio unitario al momento de la venta
+  subtotal  Decimal @db.Decimal(65, 2) // quantity * unitPrice
 
   sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
   product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
@@ -197,8 +232,8 @@ model Payment {
   id            String        @id @default(cuid())
   distributorId String
   saleId        String
-  customerId    String
-  amount        Float
+  customerId    String?
+  amount        Decimal       @db.Decimal(65, 2)
   method        PaymentMethod
   note          String?       @db.Text
   paidAt        DateTime      @default(now())
@@ -207,7 +242,7 @@ model Payment {
 
   distributor Distributor @relation(fields: [distributorId], references: [id], onDelete: Cascade)
   sale        Sale        @relation(fields: [saleId], references: [id], onDelete: Cascade)
-  customer    Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customer    Customer?   @relation(fields: [customerId], references: [id], onDelete: Restrict)
 
   @@index([distributorId])
   @@index([customerId])

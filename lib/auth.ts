@@ -86,7 +86,7 @@ export async function getActiveUser() {
       id: auth.userId, distributorId: auth.distributorId, active: true,
       sessionVersion: auth.sessionVersion, distributor: { active: true },
     },
-    select: { id: true, distributorId: true, isSuperAdmin: true, sessionVersion: true },
+    select: { id: true, distributorId: true, role: true, isSuperAdmin: true, sessionVersion: true },
   })
 }
 

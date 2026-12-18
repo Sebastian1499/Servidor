@@ -52,7 +52,7 @@ export function NewSalePage() {
       setLines([emptyLine(nextKey.current++)])
       setPaid('0')
       setMethod('CASH')
-      setSuccess('Venta registrada correctamente. El inventario y el saldo del cliente fueron actualizados.')
+      setSuccess('Venta registrada correctamente. El inventario y el saldo de la venta fueron actualizados.')
       try { await load() } catch (err) { setError(`Venta guardada, pero no se pudieron actualizar los datos: ${errorMessage(err)}`) }
     } catch (err) {
       setError(errorMessage(err))
@@ -73,14 +73,13 @@ export function NewSalePage() {
           <div className="space-y-6 lg:col-span-2">
             <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
               <h2 className="text-lg font-semibold">Cliente</h2>
-              <p className="mt-1 text-sm text-slate-500">Selecciona a quién se registrará la venta.</p>
+              <p className="mt-1 text-sm text-slate-500">Por defecto la venta se registra como consumidor final.</p>
               <label className={`${labelClass} mt-5`}>Cliente
-                <select required value={customerId} onChange={(e) => setCustomerId(e.target.value)} className={inputClass}>
-                  <option value="">Selecciona un cliente</option>
+                <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className={inputClass}>
+                  <option value="">Consumidor final</option>
                   {customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.businessName} · {customerTypes[customer.businessType]}</option>)}
                 </select>
               </label>
-              {customers.length === 0 && <p className="mt-2 text-sm text-amber-700">No hay clientes activos disponibles.</p>}
             </section>
             <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -126,8 +125,8 @@ export function NewSalePage() {
                 <option value="CASH">Efectivo</option><option value="TRANSFER">Transferencia</option><option value="CHECK">Cheque</option><option value="CARD">Tarjeta</option>
               </select>
             </label>
-            <p className="mt-4 text-xs leading-5 text-slate-500">Si no se paga el total, el saldo quedará registrado como deuda del cliente.</p>
-            <button type="submit" className={`${primaryButton} mt-6 w-full`} disabled={saving || !customers.length || !products.length}>{saving ? 'Guardando venta...' : 'Guardar venta'}</button>
+            <p className="mt-4 text-xs leading-5 text-slate-500">{customerId ? 'Si no se paga el total, el saldo quedará registrado como deuda del cliente.' : 'Si queda saldo, aparecerá en cuentas como consumidor final, sin identificar quién debe.'}</p>
+            <button type="submit" className={`${primaryButton} mt-6 w-full`} disabled={saving || !products.length}>{saving ? 'Guardando venta...' : 'Guardar venta'}</button>
           </section>
         </form>
       )}

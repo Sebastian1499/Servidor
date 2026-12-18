@@ -1,22 +1,19 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { validateAuthRequest } from '@/lib/auth-request'
+import { readAuthJson, validateAuthRequest } from '@/lib/auth-request'
 import { BusinessError } from '@/lib/business'
-import { reserveLoginAttempt } from '@/lib/login-rate-limit'
+import { reserveAuthIpAttempt, reserveLoginAttempt } from '@/lib/login-rate-limit'
 import { registerDistributor } from '@/lib/register'
 import { RegisterSchema } from '@/lib/validators/auth'
 
 export async function POST(request: Request) {
   try {
     validateAuthRequest(request)
-    let body: unknown
-    try { body = await request.json() } catch (error) {
-      if (error instanceof SyntaxError) throw new BusinessError('El cuerpo debe ser JSON válido')
-      throw error
-    }
+    if (!await reserveAuthIpAttempt(request, 'register')) throw new BusinessError('Demasiados intentos desde esta conexión. Espera 15 minutos.', 429)
+    const body = await readAuthJson(request)
     const input = RegisterSchema.parse(body)
-    if (!reserveLoginAttempt(`register:${input.email}`)) throw new BusinessError('Demasiados intentos. Espera 15 minutos.', 429)
-    if (!reserveLoginAttempt('register:global', Date.now(), 30)) throw new BusinessError('Demasiados registros. Espera 15 minutos.', 429)
+    if (!await reserveLoginAttempt(`register:${input.email}`)) throw new BusinessError('Demasiados intentos. Espera 15 minutos.', 429)
+    if (!await reserveLoginAttempt('register:global', Date.now(), 30)) throw new BusinessError('Demasiados registros. Espera 15 minutos.', 429)
     const data = await registerDistributor(input)
     return NextResponse.json({ success: true, data }, { status: 201 })
   } catch (error) {

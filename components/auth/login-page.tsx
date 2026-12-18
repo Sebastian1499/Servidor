@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { apiRequest, errorMessage } from '@/lib/client-api'
 import { inputClass, labelClass, Notice, primaryButton } from '@/components/operations/ui'
 
@@ -12,14 +12,6 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const [setupAvailable, setSetupAvailable] = useState(false)
-  const [setupError, setSetupError] = useState('')
-
-  useEffect(() => {
-    apiRequest<{ available: boolean }>('/api/auth/setup')
-      .then((result) => setSetupAvailable(result.available))
-      .catch((err: unknown) => setSetupError(errorMessage(err)))
-  }, [])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -53,9 +45,7 @@ export function LoginPage() {
           </form>
         </div>
         <div className="mt-5 space-y-3 text-center text-sm">
-          {setupError && <p role="alert" className="text-red-700">No se pudo comprobar la configuración inicial: {setupError}</p>}
-          {setupAvailable && <p><Link className="font-semibold text-blue-700 hover:text-blue-900" href="/auth/setup">Crear cuenta de superadministrador</Link></p>}
-          <p><Link className="font-semibold text-blue-700 hover:text-blue-900" href="/auth/register">Registrar una distribuidora</Link></p>
+          <p><Link className="font-semibold text-blue-700 hover:text-blue-900" href="/auth/register">Solicitar registro de distribuidora</Link></p>
         </div>
       </div>
     </main>

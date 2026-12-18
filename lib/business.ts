@@ -9,7 +9,7 @@ export class BusinessError extends Error {
   }
 }
 
-const decimal = (value: number) => new Prisma.Decimal(value)
+const decimal = (value: number | Prisma.Decimal) => new Prisma.Decimal(value)
 const maxMoney = new Prisma.Decimal(Number.MAX_SAFE_INTEGER).div(100)
 
 function money(value: Prisma.Decimal): number {
@@ -17,7 +17,11 @@ function money(value: Prisma.Decimal): number {
   if (!rounded.isFinite() || rounded.isNegative() || rounded.gt(maxMoney)) {
     throw new BusinessError('El importe excede el límite permitido')
   }
-  return rounded.toNumber()
+  const result = rounded.toNumber()
+  if (!decimal(result).equals(rounded)) {
+    throw new BusinessError('El importe no se puede representar con precisión')
+  }
+  return result
 }
 
 function stockNumber(value: Prisma.Decimal): number {
@@ -28,9 +32,9 @@ function stockNumber(value: Prisma.Decimal): number {
   return result
 }
 
-function saleStatus(total: number, paid: number): SaleStatus {
+function saleStatus(total: number | Prisma.Decimal, paid: number | Prisma.Decimal): SaleStatus {
   if (decimal(paid).equals(total)) return SaleStatus.PAID
-  return paid > 0 ? SaleStatus.PARTIAL : SaleStatus.CREDIT
+  return decimal(paid).gt(0) ? SaleStatus.PARTIAL : SaleStatus.CREDIT
 }
 
 async function transaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
@@ -81,10 +85,10 @@ export async function registerInventoryMovement(distributorId: string, input: Cr
 
 export async function registerSale(distributorId: string, input: CreateSaleInput) {
   return transaction(async (tx) => {
-    const customer = await tx.customer.findFirst({
+    const customer = input.customerId ? await tx.customer.findFirst({
       where: { id: input.customerId, distributorId, active: true },
-    })
-    if (!customer) throw new BusinessError('Cliente no encontrado o inactivo', 404)
+    }) : null
+    if (input.customerId && !customer) throw new BusinessError('Cliente no encontrado o inactivo', 404)
 
     const ids = [...new Set(input.items.map((item) => item.productId))].sort()
     const products = await tx.product.findMany({
@@ -103,7 +107,7 @@ export async function registerSale(distributorId: string, input: CreateSaleInput
     const paid = input.payment?.amount ?? 0
     if (decimal(paid).gt(total)) throw new BusinessError('El pago no puede superar el total de la venta')
     const balance = money(decimal(total).minus(paid))
-    const newCreditBalance = money(decimal(customer.creditBalance).plus(balance))
+    const newCreditBalance = customer ? money(decimal(customer.creditBalance).plus(balance)) : null
 
     for (const id of ids) {
       const product = byId.get(id)
@@ -124,16 +128,16 @@ export async function registerSale(distributorId: string, input: CreateSaleInput
 
     const sale = await tx.sale.create({
       data: {
-        distributorId, customerId: customer.id, totalAmount: total, paidAmount: paid,
+        distributorId, customerId: customer?.id ?? null, totalAmount: total, paidAmount: paid,
         status: saleStatus(total, paid), note: input.note,
         items: { create: items },
         ...(input.payment ? { payments: { create: {
-          distributorId, customerId: customer.id, ...input.payment,
+          distributorId, customerId: customer?.id ?? null, ...input.payment,
         } } } : {}),
       },
       include: { items: true, payments: true },
     })
-    if (balance > 0) {
+    if (customer && balance > 0 && newCreditBalance !== null) {
       await tx.customer.updateMany({
         where: { id: customer.id, distributorId },
         data: { creditBalance: newCreditBalance },
@@ -150,28 +154,30 @@ export async function registerPayment(distributorId: string, input: CreatePaymen
     })
     if (!sale) throw new BusinessError('Venta no encontrada', 404)
     if (sale.status === SaleStatus.CANCELLED) throw new BusinessError('No se puede abonar a una venta cancelada', 409)
-    const customer = await tx.customer.findFirst({
+    const customer = sale.customerId ? await tx.customer.findFirst({
       where: { id: sale.customerId, distributorId },
-    })
-    if (!customer) throw new BusinessError('Cliente de la venta no encontrado', 404)
+    }) : null
+    if (sale.customerId && !customer) throw new BusinessError('Cliente de la venta no encontrado', 404)
     const pending = decimal(sale.totalAmount).minus(sale.paidAmount)
     if (pending.lte(0)) throw new BusinessError('La venta no tiene saldo pendiente', 409)
     if (decimal(input.amount).gt(pending)) throw new BusinessError('El pago supera el saldo pendiente')
-    const newBalance = decimal(customer.creditBalance).minus(input.amount)
-    if (newBalance.isNegative()) throw new BusinessError('El saldo del cliente es inconsistente; revisa sus cuentas', 409)
+    const newBalance = customer ? decimal(customer.creditBalance).minus(input.amount) : null
+    if (newBalance?.isNegative()) throw new BusinessError('El saldo del cliente es inconsistente; revisa sus cuentas', 409)
     const paid = money(decimal(sale.paidAmount).plus(input.amount))
     const remaining = money(decimal(sale.totalAmount).minus(paid))
     await tx.sale.updateMany({
       where: { id: sale.id, distributorId },
       data: { paidAmount: paid, status: saleStatus(sale.totalAmount, paid) },
     })
-    await tx.customer.updateMany({
-      where: { id: customer.id, distributorId },
-      data: { creditBalance: money(newBalance) },
-    })
+    if (customer && newBalance) {
+      await tx.customer.updateMany({
+        where: { id: customer.id, distributorId },
+        data: { creditBalance: money(newBalance) },
+      })
+    }
     const payment = await tx.payment.create({
       data: {
-        distributorId, saleId: sale.id, customerId: customer.id,
+        distributorId, saleId: sale.id, customerId: customer?.id ?? null,
         amount: input.amount, method: input.method, note: input.note,
       },
     })

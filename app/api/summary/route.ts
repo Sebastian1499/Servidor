@@ -19,13 +19,13 @@ export async function GET(request: Request) {
 
     const [sales, payments, outstanding, outOfStock] = await Promise.all([
       db.sale.aggregate({
-        where: { distributorId, customer: { distributorId }, status: { not: 'CANCELLED' }, createdAt: { gte: start, lt: end } },
+        where: { distributorId, OR: [{ customerId: null }, { customer: { distributorId } }], status: { not: 'CANCELLED' }, createdAt: { gte: start, lt: end } },
         _sum: { totalAmount: true },
       }),
       db.payment.aggregate({
         where: {
-          distributorId, customer: { distributorId },
-          sale: { distributorId, status: { not: 'CANCELLED' } },
+          distributorId, OR: [{ customerId: null }, { customer: { distributorId } }],
+          sale: { distributorId, status: { not: 'CANCELLED' }, OR: [{ customerId: null }, { customer: { distributorId } }] },
           paidAt: { gte: start, lt: end },
         },
         _sum: { amount: true },
@@ -38,9 +38,9 @@ export async function GET(request: Request) {
       new Prisma.Decimal(0),
     )
     return {
-      salesTotal: new Prisma.Decimal(sales._sum.totalAmount ?? 0).toDecimalPlaces(2).toNumber(),
-      collectedTotal: new Prisma.Decimal(payments._sum.amount ?? 0).toDecimalPlaces(2).toNumber(),
-      pendingTotal: pending.toDecimalPlaces(2).toNumber(),
+      salesTotal: new Prisma.Decimal(sales._sum.totalAmount ?? 0).toDecimalPlaces(2),
+      collectedTotal: new Prisma.Decimal(payments._sum.amount ?? 0).toDecimalPlaces(2),
+      pendingTotal: pending.toDecimalPlaces(2),
       outOfStock,
     }
   })

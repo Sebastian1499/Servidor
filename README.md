@@ -72,27 +72,28 @@ Una aplicación web interna para gestionar inventario, registro de ventas y cont
    de desarrollo a internet ni a una red compartida.
 
 6. **Crear el primer superadministrador**
-   En desarrollo local, abre `/auth/login` y selecciona **Crear cuenta de
-   superadministrador**. El formulario crea tu distribuidora y tu usuario; solo
-   aparece mientras la base de datos no tenga usuarios ni distribuidoras.
-
-   Como alternativa, o para un despliegue de producción, usa:
+   El propietario debe crear la cuenta desde una terminal privada en la máquina
+   que tiene acceso a la base de datos:
    ```bash
    npm run setup:admin
    ```
    Ejecuta el comando en una terminal interactiva. Escribe el nombre de la
    distribuidora, el nombre y correo del superadministrador, y una contraseña de
    al menos 12 caracteres y máximo 72 bytes; la contraseña no se muestra.
-   Solo funciona si no hay usuarios ni distribuidoras. No envíes la contraseña
-   al chat ni la guardes en Git.
+   Solo funciona si no hay usuarios ni distribuidoras. No existe un formulario
+   ni una API web para crear superadministradores. Restringe el acceso al equipo,
+   al servidor y a las credenciales de la base de datos; quien los controle puede
+   modificar los usuarios directamente. No envíes la contraseña al chat ni la
+   guardes en Git.
 
    Visitar `http://localhost:3000/auth/login` e iniciar sesión con el correo
    y la contraseña elegidos.
 
-   Otras distribuidoras pueden usar **Registrar una distribuidora** en esa
-   pantalla. Se crean con datos independientes y acceso inmediato, pero sin
-   permisos de superadministrador. El registro exige que ya exista el primer
-   superadministrador.
+   Otras distribuidoras pueden usar **Solicitar registro de distribuidora**.
+   La cuenta y la distribuidora se crean solo cuando el superadministrador
+   aprueba la solicitud en Soporte de plataforma. El registro exige que ya exista
+   el primer superadministrador. No se verifica el correo ni se envían avisos:
+   confirma la identidad y comunica la aprobación por otro medio.
 
 ## 📂 Estructura del Proyecto
 
@@ -150,8 +151,8 @@ inventario-app/
 - `name` (String)
 - `unit` (String: kg, L, unit, etc.)
 - `stock` (Float)
-- `costPrice` (Float)
-- `salePrice` (Float)
+- `costPrice` (Decimal)
+- `salePrice` (Decimal)
 - `active` (Boolean)
 
 ### InventoryMovement
@@ -171,16 +172,16 @@ inventario-app/
 - `phone` (String, opcional)
 - `email` (String, único por distributor, opcional)
 - `address` (Text, opcional)
-- `creditBalance` (Float)
-- `creditLimit` (Float)
+- `creditBalance` (Decimal)
+- `creditLimit` (Decimal)
 - `active` (Boolean)
 
 ### Sale
 - `id` (cuid)
 - `distributorId` (FK)
 - `customerId` (FK)
-- `totalAmount` (Float)
-- `paidAmount` (Float)
+- `totalAmount` (Decimal)
+- `paidAmount` (Decimal)
 - `status` (PENDING | PAID | PARTIAL | CREDIT | CANCELLED)
 - `note` (Text, opcional)
 - `createdAt` (DateTime)
@@ -190,15 +191,15 @@ inventario-app/
 - `saleId` (FK)
 - `productId` (FK)
 - `quantity` (Float)
-- `unitPrice` (Float)
-- `subtotal` (Float)
+- `unitPrice` (Decimal)
+- `subtotal` (Decimal)
 
 ### Payment
 - `id` (cuid)
 - `distributorId` (FK)
 - `saleId` (FK)
 - `customerId` (FK)
-- `amount` (Float)
+- `amount` (Decimal)
 - `method` (CASH | TRANSFER | CHECK | CARD | CREDIT)
 - `note` (Text, opcional)
 - `paidAt` (DateTime)
@@ -217,18 +218,32 @@ Estas rutas requieren una cookie `auth-token` con un JWT firmado por
 existir, estar activo y pertenecer a la distribuidora indicada en el token.
 La sesión dura hasta 8 horas; cerrar sesión elimina la cookie del navegador.
 Las contraseñas se almacenan con bcrypt. El inicio de sesión limita intentos
-por correo en memoria; este límite solo protege una instancia y se reinicia
-al reiniciar el proceso, por lo que un despliegue distribuido requiere un
-limitador compartido. En producción se necesita HTTPS para la cookie segura.
-El registro web del primer superadministrador solo está habilitado en modo
-desarrollo local; en producción debe usarse `npm run setup:admin`. El registro
-de nuevas distribuidoras es inmediato y no verifica correo ni incluye protección
-compartida contra abuso. Antes de exponerlo a internet se requiere añadir
-verificación, limitación distribuida y auditoría de las acciones de soporte.
+por correo mediante PostgreSQL, compartido entre instancias que usan la misma
+base de datos y el mismo `NEXTAUTH_SECRET`. En producción, el inicio de sesión,
+registro y cambio de contraseña también limitan cada IP a 50 solicitudes por
+acción cada 15 minutos. El límite no se borra al iniciar sesión y puede afectar
+a usuarios que comparten red. Los cuerpos de autenticación y soporte están
+limitados a 16 KiB, incluso sin `Content-Length`. En producción se necesita
+HTTPS para la cookie segura.
+El primer superadministrador se crea únicamente por terminal con
+`npm run setup:admin`. Las nuevas distribuidoras requieren aprobación manual,
+pero el registro no verifica correo; verifica la identidad por otro medio.
+
+Las acciones de soporte exitosas se registran en `support_audit` dentro de
+la misma transacción: actor, acción, identificadores afectados, estado y fecha,
+sin contraseñas ni hashes. Si falla el registro, se revierte la acción. No
+registra consultas ni intentos fallidos; protege el acceso a la base, conserva
+las copias y supervisa estos registros fuera de la aplicación.
 
 El panel `/admin` es exclusivo del superadministrador. Permite ver
-distribuidoras y usuarios, suspender o reactivar distribuidoras, activar o
-desactivar usuarios y restablecer contraseñas. No permite operar inventarios
+distribuidoras y usuarios, crear gerentes o vendedores, suspender o reactivar
+distribuidoras, activar o desactivar usuarios y restablecer contraseñas. Un
+gerente accede a las operaciones de su distribuidora; un vendedor solo puede
+consultar su inventario (incluidos precios de costo y venta), cerrar sesión y
+cambiar su contraseña. Estas restricciones se aplican también en las API. El
+rol `ADMIN` de cuentas existentes conserva los permisos de gerente, no de
+superadministrador. Solo el superadministrador puede crear usuarios.
+El panel no permite operar inventarios
 ni ventas de otras distribuidoras, ni concede acceso al sistema operativo.
 Para evitar bloqueos, no permite suspender una distribuidora con un
 superadministrador ni modificar sus usuarios superadministradores.
@@ -244,7 +259,10 @@ todavía una pantalla para crear clientes, por lo que estos deben estar
 registrados previamente. Las consultas `GET /api/products`, `GET /api/customers`
 y `GET /api/sales` devuelven únicamente datos de la distribuidora autenticada;
 `POST /api/products` crea un producto con stock inicial cero.
-En `/accounts`, cada abono se aplica a una venta concreta; las ventas saldadas
+Las ventas se registran por defecto como consumidor final, sin crear un cliente.
+Se puede seleccionar un cliente existente; si una venta sin identificar tiene
+saldo pendiente, se muestra por separado en cuentas con su identificador de
+venta, pero no identifica quién debe. En `/accounts`, cada abono se aplica a una venta concreta; las ventas saldadas
 desaparecen de la lista pendiente. El resumen calcula ventas y pagos desde el
 inicio del mes actual hasta la hora de consulta, usando la zona horaria del
 dispositivo. La cartera representa el saldo pendiente actual de todas las
@@ -257,9 +275,11 @@ redondean a dos decimales por línea. Los precios de venta se proporcionan en
 la solicitud. `creditBalance` representa la **deuda pendiente**, no el crédito
 disponible; estas rutas no aplican `creditLimit`. Si ya existen datos con otra
 interpretación, deben conciliarse antes de utilizar estas rutas.
-El esquema usa `Float`, por lo que para contabilidad de producción se recomienda
-migrar los importes a `Decimal`. `CREDIT` no se acepta como método de pago:
-el crédito es el saldo sin pagar, no un abono recibido.
+Los importes se almacenan como `Decimal` de dos decimales. La migración rechaza
+datos antiguos con más decimales en lugar de redondearlos automáticamente; hay
+que conciliarlos antes de volver a intentarla. Las cantidades de inventario
+siguen siendo `Float`. `CREDIT` no se acepta como método de pago: el crédito es
+el saldo sin pagar, no un abono recibido.
 
 - `POST /api/inventory/movements`: entrada
   `{"productId":"...","type":"IN","quantity":10}`; ajuste por diferencia
@@ -269,8 +289,9 @@ el crédito es el saldo sin pagar, no un abono recibido.
   La cantidad guardada en el movimiento de ajuste es siempre la diferencia
   firmada. Se rechazan ajustes sin cambios y stock negativo.
 - `POST /api/sales`:
-  `{"customerId":"...","items":[{"productId":"...","quantity":2,"unitPrice":15}],"payment":{"amount":10,"method":"CASH"}}`.
-  `payment` y `note` son opcionales; sin pago, la venta queda a crédito.
+  `{"items":[{"productId":"...","quantity":2,"unitPrice":15}],"payment":{"amount":10,"method":"CASH"}}`.
+  `customerId`, `payment` y `note` son opcionales; sin cliente se registra
+  como consumidor final y sin pago la venta queda a crédito.
   El saldo pendiente se devuelve como `pendingAmount`.
 - `POST /api/payments`:
   `{"saleId":"...","amount":10,"method":"TRANSFER"}`. Una venta es obligatoria;
@@ -294,6 +315,7 @@ npm run lint             # Ejecutar ESLint
 npm run db:push          # Sincronizar schema con la BD
 npm run db:generate      # Generar cliente de Prisma
 npm run db:migrate       # Crear y ejecutar migraciones
+npm run db:deploy        # Aplicar migraciones existentes en producción
 npm run db:studio        # Abrir Prisma Studio
 npm run setup:admin      # Crear la primera distribuidora y administrador
 node --test tests/business.test.cjs  # Pruebas unitarias de lógica y validación
@@ -301,6 +323,69 @@ node --test tests/business.test.cjs  # Pruebas unitarias de lógica y validació
 
 Las pruebas unitarias simulan Prisma; no sustituyen las pruebas de integración
 con PostgreSQL, especialmente para verificar concurrencia y aislamiento real.
+
+## Preparación para Railway
+
+Railway ofrece el plan [Hobby](https://railway.com/pricing). Consulta el precio
+y los cargos actuales: el consumo y las copias de seguridad pueden generar
+costos adicionales. No se ha configurado ni publicado automáticamente.
+
+**Antes de publicar para un negocio real:** verificar el proxy y la protección
+por IP en Railway, probar la recuperación de copias en producción y revisar las
+funciones de negocio. El registro no verifica la propiedad del correo. La
+protección no sustituye una revisión de seguridad ni bloquea todo abuso.
+
+La aplicación confía en `X-Real-IP` solo en producción cuando se configura
+`AUTH_TRUST_PROXY=railway`; si falta la configuración o la IP no es válida,
+rechaza las solicitudes de autenticación. **No activar esta opción si se puede
+acceder directamente a la aplicación o si otro proxy permite falsificar esa
+cabecera.** Aunque Railway documenta la cabecera, hay que comprobar que el
+proxy real la sobrescriba incluso cuando un cliente la envía. Dejar PostgreSQL
+y el servicio interno inaccesibles desde redes no confiables.
+
+Ensayar en un entorno temporal de Railway antes de abrir el servicio a clientes:
+desde la misma conexión, enviar 51 solicitudes JSON inválidas a
+`/api/auth/login`, cada una con un `X-Real-IP` falso distinto. La última debe
+recibir 429. Si no ocurre, no se puede confiar en la cabecera: no publicar
+hasta corregir la configuración del proxy. Esperar 15 minutos para que venza
+el límite de la conexión de prueba.
+
+Pasos de preparación:
+
+1. Crear un proyecto en Railway con un servicio para este repositorio y otro
+   para PostgreSQL. Mantener PostgreSQL accesible solo por la red privada.
+2. Configurar en el servicio de la aplicación `DATABASE_URL` con la URL privada
+   de PostgreSQL, `NEXTAUTH_SECRET` con un valor aleatorio privado de al menos
+   32 bytes, `NEXTAUTH_URL` con la URL HTTPS pública de la aplicación y
+   `AUTH_TRUST_PROXY=railway` solo tras verificar el proxy como se indica
+   arriba. No subir `.env.local` ni contraseñas a Git. Usar el mismo secreto
+   en todas las instancias de la aplicación.
+3. Configurar `npm run db:deploy` como comando de predespliegue en Railway
+   y `npm run start` como comando de inicio. El build `npm run build` genera
+   el cliente de Prisma. Comprobar que las migraciones terminen correctamente
+   antes de aceptar tráfico.
+4. En una base **vacía**, la migración inicial crea las tablas. Crear el
+   superadministrador mediante `npm run setup:admin` en una terminal privada
+   conectada a esa base, nunca mediante un formulario público.
+5. Para conservar una base **existente**, primero hacer una copia y probar su
+   restauración en otra base aislada. No ejecutar `db:push` ni `migrate deploy`
+   a ciegas sobre datos reales. Si ya tiene historial de Prisma, conservarlo
+   al restaurar y verificar que corresponda a las migraciones del repositorio.
+   Si no tiene historial, comparar el esquema con la migración inicial y
+   registrar la línea base con `prisma migrate resolve --applied` únicamente
+   después de verificar que coinciden; consultar la documentación de Prisma
+   sobre baselines. Ensayar el procedimiento completo en una copia antes de
+   aplicarlo a la base definitiva.
+6. Configurar copias automáticas, comprobar su restauración periódicamente y
+   supervisar errores, disponibilidad y costos. La aplicación local y sus
+   datos no se trasladan por conectar el repositorio: la migración de datos
+   es una operación separada que requiere planificación y autorización.
+
+`package.json` fuerza versiones corregidas de dependencias transitivas,
+incluida una versión mayor de `deepmerge-ts` para la CLI de Prisma 6. Al
+actualizar Prisma, revisar estas excepciones y volver a probar generación,
+migraciones y despliegue. `npm audit --omit=dev` es una comprobación puntual,
+no una garantía de ausencia de vulnerabilidades.
 
 ## 🔄 Próximos Pasos
 

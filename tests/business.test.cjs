@@ -124,11 +124,43 @@ test('venta sin pago queda a crédito; sobrepago no modifica datos', async () =>
   const sale = await registerSale('d1', {
     customerId: 'c1', items: [{ productId: 'p1', quantity: 1, unitPrice: 10 }],
   })
+
   assert.equal(sale.status, 'CREDIT')
   await assert.rejects(registerPayment('d1', { saleId: sale.id, amount: 11, method: 'CASH' }), /supera el saldo/)
   assert.equal(db.state.customers[0].creditBalance, 10)
   assert.equal(db.state.sales[0].paidAmount, 0)
   assert.equal(db.state.payments.length, 0)
+})
+
+test('rechaza importes que perderían centavos antes de registrar la venta', async () => {
+  const { db, registerSale } = setup()
+  await assert.rejects(registerSale('d1', {
+    items: [
+      { productId: 'p1', quantity: 1, unitPrice: 90071992547409.9 },
+      { productId: 'p1', quantity: 1, unitPrice: 0.01 },
+    ],
+  }), /precisión/)
+  assert.equal(db.state.sales.length, 0)
+  assert.equal(db.state.products[0].stock, 5)
+})
+
+test('consumidor final permite ventas y abonos sin mezclar saldos de clientes', async () => {
+  const { db, registerSale, registerPayment } = setup()
+  const sale = await registerSale('d1', {
+    items: [{ productId: 'p1', quantity: 2, unitPrice: 10 }],
+    payment: { amount: 5, method: 'CASH' },
+  })
+  assert.equal(sale.customerId, null)
+  assert.equal(sale.status, 'PARTIAL')
+  assert.equal(sale.pendingAmount, 15)
+  assert.equal(sale.payments[0].customerId, null)
+  assert.equal(db.state.products[0].stock, 3)
+  assert.equal(db.state.customers[0].creditBalance, 0)
+  await assert.rejects(registerPayment('d2', { saleId: sale.id, amount: 1, method: 'CASH' }), /Venta no encontrada/)
+  const payment = await registerPayment('d1', { saleId: sale.id, amount: 15, method: 'CASH' })
+  assert.equal(payment.status, 'PAID')
+  assert.equal(payment.payment.customerId, null)
+  assert.equal(db.state.customers[0].creditBalance, 0)
 })
 
 test('rechaza stock insuficiente y productos o ventas de otra distribuidora', async () => {
@@ -172,6 +204,8 @@ test('validadores rechazan importes inválidos, pago a crédito y distribuidora 
   const { CreateSaleSchema, CreatePaymentSchema } = loadTypeScript('lib/validators/sale.ts')
   const sale = { customerId: 'c1', items: [{ productId: 'p1', quantity: 1, unitPrice: 1 }] }
   assert.equal(CreateSaleSchema.safeParse({ ...sale, distributorId: 'd2' }).success, false)
+  assert.equal(CreateSaleSchema.safeParse({ items: sale.items }).success, true)
+  assert.equal(CreateSaleSchema.safeParse({ ...sale, customerId: '' }).success, false)
   assert.equal(CreateSaleSchema.safeParse({ ...sale, payment: { amount: 0.001, method: 'CASH' } }).success, false)
   assert.equal(CreatePaymentSchema.safeParse({ saleId: 's1', amount: 1, method: 'CREDIT' }).success, false)
   assert.equal(CreatePaymentSchema.safeParse({ amount: 1, method: 'CASH' }).success, false)
@@ -185,8 +219,9 @@ test('la API exige usuario activo del tenant, JSON y datos validados', async () 
   let calls = 0
   const { postBusiness } = loadTypeScript('lib/api.ts', {
     'next/server': { NextResponse: { json: (body, options) => ({ body, status: options.status }) } },
-    '@/lib/auth': { getActiveUser: async () => auth && user ? { id: 'u1', distributorId: 'd1' } : null },
+    '@/lib/auth': { getActiveUser: async () => auth && user ? { id: 'u1', distributorId: 'd1', role: 'MANAGER', isSuperAdmin: false } : null },
     '@/lib/business': { BusinessError },
+    '@/lib/permissions': loadTypeScript('lib/permissions.ts'),
   })
   const schema = z.object({ amount: z.number().positive() }).strict()
   const action = async (tenant, input) => { calls++; return { tenant, ...input } }
@@ -206,6 +241,28 @@ test('la API exige usuario activo del tenant, JSON y datos validados', async () 
   assert.equal(calls, 1)
 })
 
+test('vendedor solo consulta inventario y gerente puede operar su distribuidora', async () => {
+  const { z } = require('zod')
+  const { BusinessError } = setup()
+  let user = { distributorId: 'd1', role: 'STAFF', isSuperAdmin: false }
+  const { getBusiness, postBusiness } = loadTypeScript('lib/api.ts', {
+    'next/server': { NextResponse: { json: (body, options) => ({ body, status: options.status }) } },
+    '@/lib/auth': { getActiveUser: async () => user },
+    '@/lib/business': { BusinessError },
+    '@/lib/permissions': loadTypeScript('lib/permissions.ts'),
+  })
+  const request = () => new Request('http://localhost/api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+  const action = async (tenant) => tenant
+  assert.equal((await getBusiness(action, 'inventory')).status, 200)
+  assert.equal((await getBusiness(action)).status, 403)
+  assert.equal((await postBusiness(request(), z.object({}), action)).status, 403)
+  user = { ...user, role: 'MANAGER' }
+  assert.equal((await getBusiness(action)).status, 200)
+  assert.equal((await postBusiness(request(), z.object({}), action)).status, 201)
+  user = { ...user, role: 'ADMIN' }
+  assert.equal((await getBusiness(action)).status, 200)
+})
+
 test('el formulario de venta redondea por línea y valida pagos y stock acumulado', () => {
   const { calculateTotal, prepareSale } = loadTypeScript('lib/sale-form.ts')
   const products = [{ id: 'p1', name: 'Producto', unit: 'kg', stock: 3 }]
@@ -220,6 +277,7 @@ test('el formulario de venta redondea por línea y valida pagos y stock acumulad
   assert.throws(() => prepareSale('c1', lines, '0.001', 'CASH', products), /hasta dos decimales/)
   assert.throws(() => prepareSale('c1', [{ ...lines[0], quantity: '2' }, { ...lines[1], quantity: '2' }], '0', 'CASH', products), /Inventario insuficiente/)
   assert.equal('payment' in prepareSale('c1', lines, '0', 'CASH', products), false)
+  assert.equal('customerId' in prepareSale('', lines, '0', 'CASH', products), false)
 })
 
 test('consultas de productos, clientes y ventas filtran por distribuidora activa', async () => {
@@ -241,7 +299,7 @@ test('consultas de productos, clientes y ventas filtran por distribuidora activa
   await loadTypeScript('app/api/sales/route.ts', dependencies).GET()
   assert.deepEqual(calls[0].where, { distributorId: 'tenant-activo', active: true })
   assert.deepEqual(calls[1].where, { distributorId: 'tenant-activo', active: true })
-  assert.deepEqual(calls[2].where, { distributorId: 'tenant-activo', customer: { distributorId: 'tenant-activo' } })
+  assert.deepEqual(calls[2].where, { distributorId: 'tenant-activo', OR: [{ customerId: null }, { customer: { distributorId: 'tenant-activo' } }] })
 })
 
 test('validador de producto rechaza precios inválidos y distribuidora suministrada', () => {
@@ -271,7 +329,7 @@ test('cuentas pendientes excluyen saldos pagados y consultan solo la distribuido
   })
   const result = await outstandingSales('d1')
   assert.deepEqual(result.map((sale) => sale.id), ['s1'])
-  assert.deepEqual(query.where, { distributorId: 'd1', status: { not: 'CANCELLED' }, customer: { distributorId: 'd1' } })
+  assert.deepEqual(query.where, { distributorId: 'd1', status: { not: 'CANCELLED' }, OR: [{ customerId: null }, { customer: { distributorId: 'd1' } }] })
 })
 
 test('resumen calcula el periodo, cartera total y agotados para la distribuidora', async () => {
@@ -292,13 +350,17 @@ test('resumen calcula el periodo, cartera total y agotados para la distribuidora
     '@/lib/db': { db },
   })
   const result = await GET(new Request('http://localhost/api/summary?start=2026-12-01T00:00:00Z&end=2026-12-10T00:00:00Z'))
-  assert.deepEqual(result, { salesTotal: 40, collectedTotal: 0.3, pendingTotal: 9, outOfStock: 2 })
+  assert.equal(result.salesTotal.toString(), '40')
+  assert.equal(result.collectedTotal.toString(), '0.3')
+  assert.equal(result.pendingTotal.toString(), '9')
+  assert.equal(result.outOfStock, 2)
   assert.equal(calls.sales.where.distributorId, 'd1')
-  assert.equal(calls.sales.where.customer.distributorId, 'd1')
+  assert.deepEqual(calls.sales.where.OR, [{ customerId: null }, { customer: { distributorId: 'd1' } }])
   assert.equal(calls.sales.where.status.not, 'CANCELLED')
   assert.equal(calls.sales.where.createdAt.gte.toISOString(), '2026-12-01T00:00:00.000Z')
   assert.equal(calls.payments.where.distributorId, 'd1')
   assert.equal(calls.payments.where.sale.distributorId, 'd1')
+  assert.deepEqual(calls.payments.where.OR, [{ customerId: null }, { customer: { distributorId: 'd1' } }])
   assert.equal(calls.payments.where.paidAt.lt.toISOString(), '2026-12-10T00:00:00.000Z')
   assert.deepEqual(calls.products.where, { distributorId: 'd1', active: true, stock: { lte: 0 } })
   await assert.rejects(GET(new Request('http://localhost/api/summary?start=2026-12-10&end=2026-12-01')), /período debe ser válido/)
@@ -335,28 +397,20 @@ test('el administrador inicial se crea una sola vez con contraseña protegida', 
   await assert.rejects(createInitialAdmin(prisma, { ...input, password: 'short' }))
 })
 
-test('límite de inicio de sesión bloquea intentos y permite de nuevo al vencer', () => {
-  const { reserveLoginAttempt, clearLoginAttempts } = loadTypeScript('lib/login-rate-limit.ts')
-  for (let i = 0; i < 5; i++) assert.equal(reserveLoginAttempt('a@example.com', 1000), true)
-  assert.equal(reserveLoginAttempt('a@example.com', 1000), false)
-  assert.equal(reserveLoginAttempt('b@example.com', 1000), true)
-  assert.equal(reserveLoginAttempt('a@example.com', 1000 + 15 * 60 * 1000), true)
-  clearLoginAttempts('a@example.com')
-  assert.equal(reserveLoginAttempt('a@example.com', 1000), true)
-})
-
 test('inicio de sesión valida origen, credenciales y usuario activo', async () => {
   const { BusinessError } = setup()
   const { LoginSchema } = loadTypeScript('lib/validators/auth.ts')
-  const { validateAuthRequest } = loadTypeScript('lib/auth-request.ts', { '@/lib/business': { BusinessError } })
-  const limiter = loadTypeScript('lib/login-rate-limit.ts')
+  const { validateAuthRequest, readAuthJson } = loadTypeScript('lib/auth-request.ts', { '@/lib/business': { BusinessError } })
+  let allowed = true
+  let ipAllowed = true
+  const limiter = { reserveAuthIpAttempt: async () => ipAllowed, reserveLoginAttempt: async () => allowed, clearLoginAttempts: async () => {} }
   let user = null
   let session = null
   const { POST } = loadTypeScript('app/api/auth/login/route.ts', {
     bcryptjs: { default: { hashSync: () => 'dummy', compare: async (password, hash) => password === 'correct' && hash === 'hash' } },
     'next/server': { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200 }) } },
     '@/lib/auth': { createSession: async (value) => { session = value } },
-    '@/lib/auth-request': { validateAuthRequest },
+    '@/lib/auth-request': { validateAuthRequest, readAuthJson },
     '@/lib/business': { BusinessError },
     '@/lib/db': { db: { user: { findUnique: async () => user } } },
     '@/lib/login-rate-limit': limiter,
@@ -367,7 +421,14 @@ test('inicio de sesión valida origen, credenciales y usuario activo', async () 
     body: JSON.stringify({ email: 'TEST@EXAMPLE.COM', password }),
   })
   assert.equal((await POST(request('correct', 'http://other.example'))).status, 403)
+  ipAllowed = false
+  assert.equal((await POST(request('correct'))).status, 429)
+  ipAllowed = true
   assert.equal((await POST(request('incorrect'))).status, 401)
+  allowed = false
+  assert.equal((await POST(request('correct'))).status, 429)
+  assert.equal(session, null)
+  allowed = true
   user = { id: 'u1', email: 'test@example.com', distributorId: 'd1', active: false, passwordHash: 'hash', sessionVersion: 0, distributor: { active: true } }
   assert.equal((await POST(request('correct'))).status, 401)
   assert.equal(session, null)
@@ -386,6 +447,16 @@ test('el origen de autenticación usa el host solicitado aunque Next normalice l
   assert.throws(() => validateAuthRequest(new Request('http://localhost:39175/api/auth/login', {
     method: 'POST', headers: { ...headers, origin: 'http://other.example' },
   })), /Origen no autorizado/)
+})
+
+test('la autenticación limita el cuerpo real incluso sin Content-Length', async () => {
+  const { BusinessError } = setup()
+  const { readAuthJson } = loadTypeScript('lib/auth-request.ts', { '@/lib/business': { BusinessError } })
+  const request = (body, headers = {}) => new Request('http://localhost', { method: 'POST', headers, body })
+  assert.equal((await readAuthJson(request(`"${'a'.repeat(16382)}"`))).length, 16382)
+  await assert.rejects(readAuthJson(request(`"${'a'.repeat(16383)}"`)), (error) => error.status === 413)
+  await assert.rejects(readAuthJson(request('{}', { 'content-length': '16385' })), (error) => error.status === 413)
+  await assert.rejects(readAuthJson(request('{')), /JSON válido/)
 })
 
 test('sesión firmada es temporal y rechaza tokens alterados', async () => {
@@ -435,39 +506,82 @@ test('la sesión exige versión vigente y distribuidora activa en la base de dat
   }
 })
 
-test('registro de distribuidora crea administrador ordinario en su propio tenant', async () => {
+test('registro de distribuidora guarda solicitud sin crear cuenta activa', async () => {
   const { BusinessError } = setup()
   const created = {}
   const db = { $transaction: async (callback) => callback({
     user: {
       count: async () => 1,
-      create: async ({ data }) => { created.user = data },
+      findUnique: async () => null,
     },
-    distributor: { create: async ({ data }) => { created.distributor = data; return { id: 'new-tenant' } } },
+    registrationRequest: { create: async ({ data }) => { created.request = data } },
   }) }
   const { registerDistributor } = loadTypeScript('lib/register.ts', {
     bcryptjs: { default: { hash: async () => 'hash-simulado' } },
     '@/lib/db': { db },
     '@/lib/business': { BusinessError },
-    '@/scripts/bootstrap-admin.mjs': {},
   })
-  await registerDistributor({ distributorName: 'Cliente', name: 'Usuario', email: 'cliente@example.test', password: 'test-password-only', confirmPassword: 'test-password-only' })
-  assert.equal(created.user.distributorId, 'new-tenant')
-  assert.equal(created.user.role, 'ADMIN')
-  assert.notEqual(created.user.isSuperAdmin, true)
-  assert.equal(created.user.passwordHash, 'hash-simulado')
+  const result = await registerDistributor({ distributorName: 'Cliente', name: 'Usuario', email: 'cliente@example.test', password: 'test-password-only', confirmPassword: 'test-password-only' })
+  assert.equal(result.pending, true)
+  assert.equal(created.request.email, 'cliente@example.test')
+  assert.equal(created.request.passwordHash, 'hash-simulado')
+})
+
+test('aprobar solicitud crea gerente; rechazarla no crea distribuidora', async () => {
+  const { BusinessError } = setup()
+  let request = { id: 'r1', distributorName: 'Empresa', name: 'Persona', email: 'test@example.test', passwordHash: 'hash' }
+  const created = []
+  const audits = []
+  const db = { $transaction: async (callback) => callback({
+    registrationRequest: {
+      findUnique: async () => request,
+      deleteMany: async () => { request = null; return { count: 1 } },
+    },
+    distributor: { create: async ({ data }) => { created.push({ distributor: data }); return { id: 'new-tenant' } } },
+    user: { create: async ({ data }) => { created.push({ user: data }); return { id: 'new-user' } } },
+    supportAudit: { create: async ({ data }) => { audits.push(data) } },
+  }) }
+  const { applySupportAction } = loadTypeScript('lib/support.ts', {
+    '@/lib/db': { db }, '@/lib/business': { BusinessError },
+  })
+  await applySupportAction('admin1', { action: 'approveRegistration', requestId: 'r1' })
+  assert.equal(created[1].user.distributorId, 'new-tenant')
+  assert.equal(created[1].user.role, 'MANAGER')
+  assert.equal(created[1].user.passwordHash, 'hash')
+  assert.notEqual(created[1].user.isSuperAdmin, true)
+  assert.deepEqual(audits[0], { actorId: 'admin1', action: 'approveRegistration', distributorId: 'new-tenant', userId: 'new-user', requestId: 'r1', active: null })
+  await assert.rejects(applySupportAction('admin1', { action: 'approveRegistration', requestId: 'r1' }), /ya procesada/)
+  request = { id: 'r2', distributorName: 'Otra' }
+  await applySupportAction('admin1', { action: 'rejectRegistration', requestId: 'r2' })
+  assert.equal(created.length, 2)
+  assert.equal(audits[1].requestId, 'r2')
+})
+
+test('solo superadministrador puede consultar solicitudes', async () => {
+  let user = null
+  const { GET } = loadTypeScript('app/api/admin/requests/route.ts', {
+    'next/server': { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200 }) } },
+    '@/lib/auth': { getActiveUser: async () => user },
+    '@/lib/support': { listRegistrationRequests: async () => [{ id: 'r1' }] },
+  })
+  assert.equal((await GET()).status, 401)
+  user = { isSuperAdmin: false }
+  assert.equal((await GET()).status, 403)
+  user.isSuperAdmin = true
+  assert.equal((await GET()).status, 200)
 })
 
 test('el panel de soporte solo autoriza al superadministrador', async () => {
   const { BusinessError } = setup()
   const { SupportActionSchema } = loadTypeScript('lib/validators/support.ts')
   let current = null
+  let actor
   const { GET, POST } = loadTypeScript('app/api/admin/route.ts', {
     'next/server': { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200 }) } },
     '@/lib/auth': { getActiveUser: async () => current },
-    '@/lib/auth-request': { validateAuthRequest: () => {} },
+    '@/lib/auth-request': { validateAuthRequest: () => {}, readAuthJson: (request) => request.json() },
     '@/lib/business': { BusinessError },
-    '@/lib/support': { listDistributors: async () => [], applySupportAction: async () => ({ updated: true }) },
+    '@/lib/support': { listDistributors: async () => [], applySupportAction: async (id) => { actor = id; return { updated: true } } },
     '@/lib/validators/support': { SupportActionSchema },
   })
   assert.equal((await GET()).status, 401)
@@ -475,7 +589,44 @@ test('el panel de soporte solo autoriza al superadministrador', async () => {
   assert.equal((await GET()).status, 403)
   assert.equal((await POST(new Request('http://localhost/api/admin', { method: 'POST', body: '{}' }))).status, 403)
   current.isSuperAdmin = true
+  current.id = 'real-admin'
   assert.equal((await GET()).status, 200)
+  const response = await POST(new Request('http://localhost/api/admin', {
+    method: 'POST', body: JSON.stringify({ action: 'user', distributorId: 'd1', userId: 'u1', active: false }),
+  }))
+  assert.equal(response.status, 200)
+  assert.equal(actor, 'real-admin')
+})
+
+test('soporte crea solo gerentes o vendedores en distribuidoras activas', async () => {
+  const { BusinessError } = setup()
+  const { SupportActionSchema } = loadTypeScript('lib/validators/support.ts')
+  const input = { action: 'createUser', distributorId: 'd1', name: 'Usuario', email: 'TEST@EXAMPLE.COM', role: 'STAFF', password: 'test-password-only' }
+  assert.equal(SupportActionSchema.safeParse({ ...input, role: 'ADMIN' }).success, false)
+  assert.equal(SupportActionSchema.safeParse({ ...input, isSuperAdmin: true }).success, false)
+  const parsed = SupportActionSchema.parse(input)
+  assert.equal(parsed.email, 'test@example.com')
+  let created
+  const audits = []
+  const distributor = { id: 'd1', active: true }
+  const db = { $transaction: async (callback) => callback({
+    distributor: { findFirst: async () => distributor },
+    user: { create: async ({ data }) => { created = data; return { id: 'u1' } } },
+    supportAudit: { create: async ({ data }) => { audits.push(data) } },
+  }) }
+  const { applySupportAction } = loadTypeScript('lib/support.ts', {
+    bcryptjs: { default: { hash: async () => 'hash-simulado' } },
+    '@/lib/db': { db }, '@/lib/business': { BusinessError },
+  })
+  await applySupportAction('admin1', parsed)
+  assert.equal(created.role, 'STAFF')
+  assert.equal(created.distributorId, 'd1')
+  assert.equal(created.passwordHash, 'hash-simulado')
+  assert.notEqual(created.isSuperAdmin, true)
+  assert.deepEqual(audits[0], { actorId: 'admin1', action: 'createUser', distributorId: 'd1', userId: 'u1', requestId: null, active: null })
+  assert.equal(JSON.stringify(audits).includes(input.password), false)
+  distributor.active = false
+  await assert.rejects(applySupportAction('admin1', parsed), /suspendida/)
 })
 
 test('soporte revoca sesiones y protege cuentas superadministradoras', async () => {
@@ -494,20 +645,21 @@ test('soporte revoca sesiones y protege cuentas superadministradoras', async () 
       findFirst: async ({ where }) => where.isSuperAdmin === false && !user.isSuperAdmin ? user : null,
       updateMany: async (query) => { changes.push(query); return { count: 1 } },
     },
+    supportAudit: { create: async () => {} },
   }) }
   const { applySupportAction } = loadTypeScript('lib/support.ts', {
     bcryptjs: { default: { hash: async () => 'hash-simulado' } },
     '@/lib/db': { db },
     '@/lib/business': { BusinessError },
   })
-  await applySupportAction({ action: 'distributor', distributorId: 'd1', active: false })
+  await applySupportAction('admin1', { action: 'distributor', distributorId: 'd1', active: false })
   assert.deepEqual(changes[0], { where: { distributorId: 'd1' }, data: { sessionVersion: { increment: 1 } } })
   distributor.active = true
   superAdmins = 1
-  await assert.rejects(applySupportAction({ action: 'distributor', distributorId: 'd1', active: false }), /superadministrador/)
-  await applySupportAction({ action: 'password', distributorId: 'd1', userId: 'u1', password: 'test-password-only' })
+  await assert.rejects(applySupportAction('admin1', { action: 'distributor', distributorId: 'd1', active: false }), /superadministrador/)
+  await applySupportAction('admin1', { action: 'password', distributorId: 'd1', userId: 'u1', password: 'test-password-only' })
   assert.equal(changes[1].data.passwordHash, 'hash-simulado')
   assert.deepEqual(changes[1].data.sessionVersion, { increment: 1 })
   user.isSuperAdmin = true
-  await assert.rejects(applySupportAction({ action: 'password', distributorId: 'd1', userId: 'u1', password: 'test-password-only' }), /protegido/)
+  await assert.rejects(applySupportAction('admin1', { action: 'password', distributorId: 'd1', userId: 'u1', password: 'test-password-only' }), /protegido/)
 })

@@ -9,7 +9,7 @@ export async function GET() {
     where: { distributorId, active: true },
     select: { id: true, sku: true, name: true, unit: true, stock: true, costPrice: true, salePrice: true },
     orderBy: { name: 'asc' },
-  }))
+  }), 'inventory')
 }
 
 export async function POST(request: Request) {

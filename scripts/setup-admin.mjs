@@ -24,10 +24,10 @@ const controller = new AbortController()
 rl.on('SIGINT', () => controller.abort())
 
 async function ask(question, secret = false) {
-  process.stdout.write(question)
+  if (secret) process.stdout.write(question)
   hidden = secret
   try {
-    return await rl.question('', { signal: controller.signal })
+    return await rl.question(secret ? '' : question, { signal: controller.signal })
   } finally {
     hidden = false
     if (secret) process.stdout.write('\n')

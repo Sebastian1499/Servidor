@@ -6,7 +6,7 @@ export async function outstandingSales(distributorId: string) {
     where: {
       distributorId,
       status: { not: 'CANCELLED' },
-      customer: { distributorId },
+      OR: [{ customerId: null }, { customer: { distributorId } }],
     },
     select: {
       id: true, createdAt: true, totalAmount: true, paidAmount: true, status: true,

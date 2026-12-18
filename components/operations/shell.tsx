@@ -13,7 +13,7 @@ const links = [
   { href: '/accounts', label: 'Control de cuentas' },
 ]
 
-export function OperationsShell({ children, isSuperAdmin }: { children: React.ReactNode; isSuperAdmin: boolean }) {
+export function OperationsShell({ children, isSuperAdmin, canManage }: { children: React.ReactNode; isSuperAdmin: boolean; canManage: boolean }) {
   const pathname = usePathname()
   const router = useRouter()
   const [logoutError, setLogoutError] = useState('')
@@ -44,7 +44,7 @@ export function OperationsShell({ children, isSuperAdmin }: { children: React.Re
             </span>
           </Link>
           <nav aria-label="Navegación principal" className="flex flex-wrap gap-1">
-            {links.map((link) => (
+            {links.filter((link) => canManage || link.href === '/inventory').map((link) => (
               <Link key={link.href} href={link.href} aria-current={pathname === link.href ? 'page' : undefined}
                 className={`rounded-lg px-3 py-2 text-sm font-medium ${pathname === link.href ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}>
                 {link.label}

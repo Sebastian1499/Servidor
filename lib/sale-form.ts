@@ -39,7 +39,6 @@ export function calculateTotal(lines: SaleLine[]): Decimal | null {
 }
 
 export function prepareSale(customerId: string, lines: SaleLine[], paidValue: string, method: string, products: ProductOption[]) {
-  if (!customerId) throw new Error('Selecciona un cliente.')
   if (!lines.length) throw new Error('Agrega al menos un producto.')
   const total = calculateTotal(lines)
   if (!total) throw new Error('Revisa las cantidades y precios; los importes deben ser positivos y tener hasta dos decimales.')
@@ -64,7 +63,7 @@ export function prepareSale(customerId: string, lines: SaleLine[], paidValue: st
     throw new Error('Selecciona un método de pago.')
   }
   return {
-    customerId, items,
+    ...(customerId ? { customerId } : {}), items,
     ...(paid.gt(0) ? { payment: { amount: paid.toNumber(), method } } : {}),
   }
 }

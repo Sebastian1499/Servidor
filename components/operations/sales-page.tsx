@@ -31,10 +31,11 @@ export function SalesPage() {
         <div className="border-b border-slate-100 px-5 py-5"><h2 id="sales-title" className="font-semibold">Ventas registradas</h2><p className="mt-1 text-sm text-slate-500">Las más recientes aparecen primero.</p></div>
         {!sales ? <EmptyState>{error ? 'No se pudo cargar el historial.' : 'Cargando ventas...'}</EmptyState> : sales.length === 0 ? <EmptyState>Aún no hay ventas registradas.</EmptyState> : (
           <div className="overflow-x-auto"><table className="w-full">
-            <thead className="bg-slate-50"><tr>{['Fecha', 'Cliente', 'Total', 'Abonado', 'Saldo pendiente', 'Estado'].map((h) => <th key={h} scope="col" className={tableHeading}>{h}</th>)}</tr></thead>
+            <thead className="bg-slate-50"><tr>{['Fecha', 'Venta', 'Cliente', 'Total', 'Abonado', 'Saldo pendiente', 'Estado'].map((h) => <th key={h} scope="col" className={tableHeading}>{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">{sales.map((sale) => <tr key={sale.id}>
               <td className={tableCell}>{new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(sale.createdAt))}</td>
-              <td className={`${tableCell} font-semibold text-slate-900`}>{sale.customer.businessName}</td>
+              <td className={`${tableCell} font-mono text-xs`} title={sale.id}>{sale.id.slice(-8)}</td>
+              <td className={`${tableCell} font-semibold text-slate-900`}>{sale.customer?.businessName ?? 'Consumidor final'}</td>
               <td className={tableCell}>{formatAmount(sale.totalAmount)}</td><td className={tableCell}>{formatAmount(sale.paidAmount)}</td>
               <td className={`${tableCell} font-medium`}>{formatAmount(new Decimal(sale.totalAmount).minus(sale.paidAmount).toNumber())}</td>
               <td className={tableCell}><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statuses[sale.status].className}`}>{statuses[sale.status].label}</span></td>

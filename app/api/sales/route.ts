@@ -5,7 +5,7 @@ import { CreateSaleSchema } from '@/lib/validators/sale'
 
 export async function GET() {
   return getBusiness((distributorId) => db.sale.findMany({
-    where: { distributorId, customer: { distributorId } },
+    where: { distributorId, OR: [{ customerId: null }, { customer: { distributorId } }] },
     select: {
       id: true, createdAt: true, totalAmount: true, paidAmount: true, status: true,
       customer: { select: { businessName: true } },
