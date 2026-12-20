@@ -9,7 +9,8 @@ export function InventoryPage({ canManage }: { canManage: boolean }) {
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [panel, setPanel] = useState<'product' | 'movement' | null>(null)
+  const [panel, setPanel] = useState<'product' | 'movement' | 'prices' | null>(null)
+  const [editingProduct, setEditingProduct] = useState<ProductOption | null>(null)
   const [movementType, setMovementType] = useState<'IN' | 'delta' | 'stock'>('IN')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -80,6 +81,28 @@ export function InventoryPage({ canManage }: { canManage: boolean }) {
     }
   }
 
+  async function submitPrices(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!editingProduct) return
+    const fields = new FormData(event.currentTarget)
+    const prices = { costPrice: Number(fields.get('costPrice')), salePrice: Number(fields.get('salePrice')) }
+    setSaving(true)
+    setError('')
+    setSuccess('')
+    try {
+      await apiRequest(`/api/products/${encodeURIComponent(editingProduct.id)}/prices`, prices)
+      setProducts((current) => current.map((product) => product.id === editingProduct.id ? { ...product, ...prices } : product))
+      setPanel(null)
+      setEditingProduct(null)
+      setSuccess('Precios actualizados. El stock y las ventas anteriores no se modificaron.')
+      try { await load() } catch (err) { setError(`Precios guardados, pero no se pudo actualizar la tabla: ${errorMessage(err)}`) }
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const visible = products.filter((product) => `${product.name} ${product.sku}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
 
   return (
@@ -129,6 +152,20 @@ export function InventoryPage({ canManage }: { canManage: boolean }) {
         </section>
       )}
 
+      {panel === 'prices' && editingProduct && (
+        <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="prices-title">
+          <div className="mb-5 flex items-start justify-between gap-4">
+            <div><h2 id="prices-title" className="text-lg font-semibold">Editar precios</h2><p className="mt-1 text-sm text-slate-500">{editingProduct.sku} · {editingProduct.name} ({editingProduct.unit})</p></div>
+            <button type="button" onClick={() => setPanel(null)} disabled={saving} className="text-sm text-slate-500 hover:text-slate-900">Cerrar</button>
+          </div>
+          <form key={editingProduct.id} onSubmit={submitPrices} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <label className={labelClass}>Costo por presentación<input name="costPrice" className={inputClass} type="number" min="0.01" max="90071992547409" step="0.01" defaultValue={editingProduct.costPrice} required /></label>
+            <label className={labelClass}>Venta por presentación<input name="salePrice" className={inputClass} type="number" min="0.01" max="90071992547409" step="0.01" defaultValue={editingProduct.salePrice} required /></label>
+            <div className="flex items-end sm:col-span-2"><button className={primaryButton} disabled={saving}>{saving ? 'Guardando...' : 'Guardar precios'}</button></div>
+          </form>
+        </section>
+      )}
+
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-labelledby="catalog-title">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-5 py-5">
           <div><h2 id="catalog-title" className="font-semibold">Catálogo de productos</h2><p className="mt-1 text-sm text-slate-500">{products.length} productos activos</p></div>
@@ -136,11 +173,12 @@ export function InventoryPage({ canManage }: { canManage: boolean }) {
         </div>
         {loading ? <EmptyState>Cargando inventario...</EmptyState> : !loaded ? <EmptyState>No se pudo cargar el inventario.</EmptyState> : visible.length === 0 ? <EmptyState>{search ? 'No hay productos que coincidan con la búsqueda.' : 'Aún no hay productos activos.'}</EmptyState> : (
           <div className="overflow-x-auto"><table className="w-full">
-            <thead className="bg-slate-50"><tr>{['SKU', 'Producto', 'Presentación', 'Stock actual', 'Costo', 'Precio de venta'].map((h) => <th key={h} scope="col" className={tableHeading}>{h}</th>)}</tr></thead>
+            <thead className="bg-slate-50"><tr>{['SKU', 'Producto', 'Presentación', 'Stock actual', 'Costo', 'Precio de venta', ...(canManage ? ['Acciones'] : [])].map((h) => <th key={h} scope="col" className={tableHeading}>{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">{visible.map((product) => <tr key={product.id}>
               <td className={`${tableCell} font-mono text-xs`}>{product.sku}</td><td className={`${tableCell} font-semibold text-slate-900`}>{product.name}</td>
               <td className={tableCell}>{product.unit}</td><td className={tableCell}><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${product.stock <= 0 ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{product.stock}</span></td>
               <td className={tableCell}>{formatAmount(product.costPrice)}</td><td className={`${tableCell} font-medium`}>{formatAmount(product.salePrice)}</td>
+              {canManage && <td className={tableCell}><button type="button" className={secondaryButton} disabled={saving} onClick={() => { setEditingProduct(product); setPanel('prices'); setError(''); setSuccess('') }} aria-label={`Editar precios de ${product.name} (${product.sku})`}>Editar precios</button></td>}
             </tr>)}</tbody>
           </table></div>
         )}

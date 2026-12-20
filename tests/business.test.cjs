@@ -311,6 +311,48 @@ test('validador de producto rechaza precios inválidos y distribuidora suministr
   assert.equal(CreateProductSchema.safeParse({ ...product, distributorId: 'otra' }).success, false)
 })
 
+test('editar precios conserva los demás datos y exige permisos y producto activo de la distribuidora', async () => {
+  const { BusinessError } = setup()
+  let user = { distributorId: 'd1', role: 'MANAGER', isSuperAdmin: false }
+  const products = [
+    { id: 'p1', distributorId: 'd1', active: true, stock: 7, name: 'Producto', costPrice: 1, salePrice: 2 },
+    { id: 'p2', distributorId: 'd2', active: true, stock: 3, costPrice: 1, salePrice: 2 },
+    { id: 'p3', distributorId: 'd1', active: false, stock: 2, costPrice: 1, salePrice: 2 },
+  ]
+  const db = { product: { updateMany: async ({ where, data }) => {
+    const matches = products.filter((p) => Object.entries(where).every(([key, value]) => p[key] === value))
+    matches.forEach((p) => Object.assign(p, data))
+    return { count: matches.length }
+  } } }
+  const api = loadTypeScript('lib/api.ts', {
+    'next/server': { NextResponse: { json: (body, options) => ({ body, status: options.status }) } },
+    '@/lib/auth': { getActiveUser: async () => user },
+    '@/lib/business': { BusinessError },
+    '@/lib/permissions': loadTypeScript('lib/permissions.ts'),
+  })
+  const { POST } = loadTypeScript('app/api/products/[id]/prices/route.ts', {
+    '@/lib/api': api, '@/lib/business': { BusinessError }, '@/lib/db': { db },
+    '@/lib/validators/product': loadTypeScript('lib/validators/product.ts'),
+  })
+  const request = (id, body) => POST(new Request('http://localhost/api', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  }), { params: Promise.resolve({ id }) })
+  const prices = { costPrice: 1.25, salePrice: 3.5 }
+  assert.equal((await request('p1', { ...prices, stock: 99 })).status, 400)
+  assert.equal((await request('p1', { ...prices, salePrice: 0.001 })).status, 400)
+  assert.equal((await request('p1', { costPrice: 1 })).status, 400)
+  user = { ...user, role: 'STAFF' }
+  assert.equal((await request('p1', prices)).status, 403)
+  user = { ...user, role: 'MANAGER' }
+  assert.equal((await request('p2', prices)).status, 404)
+  assert.equal((await request('p3', prices)).status, 404)
+  assert.equal((await request('missing', prices)).status, 404)
+  assert.equal((await request('p1', prices)).status, 201)
+  assert.deepEqual(products[0], { id: 'p1', distributorId: 'd1', active: true, stock: 7, name: 'Producto', ...prices })
+  assert.equal(products[1].salePrice, 2)
+  assert.equal(products[2].salePrice, 2)
+})
+
 test('el validador de movimientos admite ambas modalidades de ajuste', () => {
   const { CreateInventoryMovementSchema } = loadTypeScript('lib/validators/inventory.ts')
   assert.equal(CreateInventoryMovementSchema.safeParse({ productId: 'p1', type: 'IN', quantity: 1 }).success, true)

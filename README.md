@@ -259,6 +259,11 @@ todavía una pantalla para crear clientes, por lo que estos deben estar
 registrados previamente. Las consultas `GET /api/products`, `GET /api/customers`
 y `GET /api/sales` devuelven únicamente datos de la distribuidora autenticada;
 `POST /api/products` crea un producto con stock inicial cero.
+En Inventario, los gerentes y administradores pueden usar «Editar precios»
+para cambiar el costo y el precio de venta de un producto activo. La operación
+no cambia el stock ni las ventas anteriores; el precio nuevo se usa por defecto
+al seleccionar el producto en una venta nueva. La API correspondiente es
+`POST /api/products/{id}/prices`, con `costPrice` y `salePrice`.
 Las ventas se registran por defecto como consumidor final, sin crear un cliente.
 Se puede seleccionar un cliente existente; si una venta sin identificar tiene
 saldo pendiente, se muestra por separado en cuentas con su identificador de

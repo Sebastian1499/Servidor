@@ -14,6 +14,8 @@ export const CreateProductSchema = z.object({
 
 export type CreateProductInput = z.infer<typeof CreateProductSchema>
 
+export const UpdateProductPricesSchema = CreateProductSchema.pick({ costPrice: true, salePrice: true })
+
 export const UpdateProductSchema = CreateProductSchema.partial()
 
 export type UpdateProductInput = z.infer<typeof UpdateProductSchema>
