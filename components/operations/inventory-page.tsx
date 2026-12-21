@@ -103,6 +103,28 @@ export function InventoryPage({ canManage }: { canManage: boolean }) {
     }
   }
 
+  async function deactivateProduct(product: ProductOption) {
+    setError('')
+    setSuccess('')
+    if (product.stock !== 0) {
+      setError('Solo puedes retirar productos con stock igual a cero.')
+      return
+    }
+    if (!window.confirm(`¿Retirar ${product.name} (${product.sku}) del catálogo? Su historial se conservará y el SKU seguirá reservado.`)) return
+    setSaving(true)
+    try {
+      await apiRequest(`/api/products/${encodeURIComponent(product.id)}/deactivate`, {})
+      setProducts((current) => current.filter((entry) => entry.id !== product.id))
+      if (editingProduct?.id === product.id) { setPanel(null); setEditingProduct(null) }
+      setSuccess('Producto retirado del catálogo. Su historial de ventas e inventario se conserva.')
+      try { await load() } catch (err) { setError(`Producto retirado, pero no se pudo actualizar la tabla: ${errorMessage(err)}`) }
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const visible = products.filter((product) => `${product.name} ${product.sku}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
 
   return (
@@ -178,7 +200,7 @@ export function InventoryPage({ canManage }: { canManage: boolean }) {
               <td className={`${tableCell} font-mono text-xs`}>{product.sku}</td><td className={`${tableCell} font-semibold text-slate-900`}>{product.name}</td>
               <td className={tableCell}>{product.unit}</td><td className={tableCell}><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${product.stock <= 0 ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{product.stock}</span></td>
               <td className={tableCell}>{formatAmount(product.costPrice)}</td><td className={`${tableCell} font-medium`}>{formatAmount(product.salePrice)}</td>
-              {canManage && <td className={tableCell}><button type="button" className={secondaryButton} disabled={saving} onClick={() => { setEditingProduct(product); setPanel('prices'); setError(''); setSuccess('') }} aria-label={`Editar precios de ${product.name} (${product.sku})`}>Editar precios</button></td>}
+              {canManage && <td className={tableCell}><div className="flex gap-2"><button type="button" className={secondaryButton} disabled={saving} onClick={() => { setEditingProduct(product); setPanel('prices'); setError(''); setSuccess('') }} aria-label={`Editar precios de ${product.name} (${product.sku})`}>Editar precios</button><button type="button" className={secondaryButton} disabled={saving} onClick={() => deactivateProduct(product)} aria-label={`Retirar ${product.name} (${product.sku})`}>Retirar</button></div></td>}
             </tr>)}</tbody>
           </table></div>
         )}

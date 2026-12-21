@@ -264,6 +264,9 @@ para cambiar el costo y el precio de venta de un producto activo. La operación
 no cambia el stock ni las ventas anteriores; el precio nuevo se usa por defecto
 al seleccionar el producto en una venta nueva. La API correspondiente es
 `POST /api/products/{id}/prices`, con `costPrice` y `salePrice`.
+La acción «Retirar» solo permite productos con stock cero: los desactiva sin
+borrar movimientos ni ventas. El SKU permanece reservado y no hay una pantalla
+de reactivación.
 Las ventas se registran por defecto como consumidor final, sin crear un cliente.
 Se puede seleccionar un cliente existente; si una venta sin identificar tiene
 saldo pendiente, se muestra por separado en cuentas con su identificador de
@@ -278,6 +281,12 @@ usan la zona horaria del dispositivo; los abonos, saldos y estados del archivo
 son los actuales, no los que había al terminar el mes. La consulta excluye las
 ventas canceladas y no crea un cierre contable. Usa «Actualizar» para consultar
 los datos nuevamente.
+La ganancia bruta resta al importe vendido el costo de cada producto multiplicado
+por su cantidad y redondeado por línea; no descuenta gastos. Las ventas nuevas
+conservan el costo del momento de la venta. Las anteriores, sin costo histórico,
+usan el costo actual como estimación y pueden cambiar al editarlo; las cifras
+que incluyen esas ventas se identifican como estimadas. Las ganancias incluyen
+ventas a crédito y no representan dinero cobrado.
 El indicador de inventario muestra productos activos agotados (stock igual o
 inferior a cero); no pretende estimar un punto de reposición.
 

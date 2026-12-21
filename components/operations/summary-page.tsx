@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { apiRequest, errorMessage, formatAmount, type SaleRecord, type Summary } from '@/lib/client-api'
+import { apiRequest, errorMessage, formatAmount, type ProfitSaleRecord, type Summary } from '@/lib/client-api'
 import { formatMonthlyTotal, groupMonthlySales, monthlySalesRows, yearPeriod } from '@/lib/monthly-sales'
 import { Notice, PageHeading, primaryButton, secondaryButton, tableCell, tableHeading } from './ui'
 
@@ -22,6 +22,7 @@ export function SummaryPage() {
     { title: 'Total cobrado', value: formatAmount(summary.collectedTotal), description: 'Pagos recibidos este mes', href: '/accounts', action: 'Ver cuentas' },
     { title: 'Cartera pendiente', value: formatAmount(summary.pendingTotal), description: 'Saldo actual de todas las ventas', href: '/accounts', action: 'Gestionar cobros' },
     { title: 'Productos agotados', value: String(summary.outOfStock), description: 'Stock igual o inferior a cero', href: '/inventory', action: 'Revisar inventario' },
+    { title: 'Ganancia bruta total', value: formatAmount(summary.profitTotal), description: summary.profitEstimated ? 'Todas las ventas; incluye costos estimados' : 'Todas las ventas registradas', href: '/sales', action: 'Ver ventas' },
   ]
 
   return (
@@ -40,7 +41,7 @@ export function SummaryPage() {
           </section>)}
         </div>
       )}
-      <p className="mt-5 text-sm text-slate-600">Ventas y cobros: desde el inicio del mes hasta ahora, según la hora local de este dispositivo. Las ventas canceladas quedan excluidas.</p>
+      <p className="mt-5 text-sm text-slate-600">Ventas y cobros: desde el inicio del mes hasta ahora, según la hora local de este dispositivo. La ganancia bruta no descuenta gastos. Las ventas canceladas quedan excluidas.</p>
       <MonthlySales />
     </>
   )
@@ -49,7 +50,7 @@ export function SummaryPage() {
 function MonthlySales() {
   const [currentYear, setCurrentYear] = useState<number | null>(null)
   const [year, setYear] = useState<number | null>(null)
-  const [sales, setSales] = useState<SaleRecord[] | null>(null)
+  const [sales, setSales] = useState<ProfitSaleRecord[] | null>(null)
   const [error, setError] = useState('')
   const [downloading, setDownloading] = useState<number | null>(null)
   const [refresh, setRefresh] = useState(0)
@@ -66,13 +67,13 @@ function MonthlySales() {
     setSales(null)
     setError('')
     const params = new URLSearchParams(yearPeriod(year))
-    apiRequest<SaleRecord[]>(`/api/reports/sales?${params}`)
+    apiRequest<ProfitSaleRecord[]>(`/api/reports/sales?${params}`)
       .then((data) => { if (active) setSales(data) })
       .catch((err: unknown) => { if (active) setError(errorMessage(err)) })
     return () => { active = false }
   }, [year, refresh])
 
-  async function download(month: number, records: SaleRecord[]) {
+  async function download(month: number, records: ProfitSaleRecord[]) {
     if (year === null) return
     setError('')
     setDownloading(month)
@@ -111,11 +112,11 @@ function MonthlySales() {
           <button type="button" className={secondaryButton} disabled={year === null || downloading !== null} onClick={() => setRefresh((value) => value + 1)}>Actualizar</button>
         </div>
       </div>
-      <p className="px-5 pt-4 text-sm text-slate-600">Meses según la fecha y zona horaria de este dispositivo. Las ventas canceladas se excluyen. El Excel muestra el abono y saldo actuales, no un cierre histórico.</p>
+      <p className="px-5 pt-4 text-sm text-slate-600">Meses según la fecha y zona horaria de este dispositivo. Las ventas canceladas se excluyen. Las ganancias antiguas estimadas usan el costo actual y pueden cambiar. El Excel muestra abono y saldo actuales, no un cierre histórico.</p>
       {error && <div className="px-5 pt-4"><Notice message={error} /></div>}
       {!months || year === null ? <p className="px-5 py-8 text-sm text-slate-600">{error ? 'No se pudieron cargar las ventas mensuales.' : 'Cargando ventas mensuales...'}</p> : (
         <div className="overflow-x-auto"><table className="w-full">
-          <thead className="bg-slate-50"><tr>{['Mes', 'Ventas registradas', 'Total vendido', 'Descarga'].map((heading) => <th key={heading} scope="col" className={tableHeading}>{heading}</th>)}</tr></thead>
+          <thead className="bg-slate-50"><tr>{['Mes', 'Ventas registradas', 'Total vendido', 'Ganancia bruta', 'Descarga'].map((heading) => <th key={heading} scope="col" className={tableHeading}>{heading}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
             {months.slice(0, lastMonth + 1).map((month, index) => ({ ...month, index })).reverse().map((month) => {
               const label = new Intl.DateTimeFormat('es', { month: 'long', year: 'numeric' }).format(new Date(year, month.index, 1))
@@ -123,6 +124,7 @@ function MonthlySales() {
                 <td className={`${tableCell} font-semibold capitalize`}>Ventas de {label}</td>
                 <td className={tableCell}>{month.sales.length}</td>
                 <td className={`${tableCell} font-medium`}>{formatMonthlyTotal(month.total)}</td>
+                <td className={tableCell}>{formatMonthlyTotal(month.profit)}{month.estimated && <span className="ml-1 text-xs text-amber-700">(incluye estimadas)</span>}</td>
                 <td className={tableCell}><button type="button" className={secondaryButton} disabled={downloading !== null} onClick={() => download(month.index, month.sales)} aria-label={`Descargar Excel de ventas de ${label}`}>{downloading === month.index ? 'Preparando...' : 'Descargar Excel'}</button></td>
               </tr>
             })}

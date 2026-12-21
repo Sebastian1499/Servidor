@@ -218,6 +218,7 @@ model SaleItem {
   productId String
   quantity  Float
   unitPrice Decimal @db.Decimal(65, 2) // Precio unitario al momento de la venta
+  unitCost  Decimal? @db.Decimal(65, 2) // Costo al momento de la venta; null en ventas anteriores
   subtotal  Decimal @db.Decimal(65, 2) // quantity * unitPrice
 
   sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)

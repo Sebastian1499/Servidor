@@ -97,11 +97,12 @@ export async function registerSale(distributorId: string, input: CreateSaleInput
     const byId = new Map(products.map((product) => [product.id, product]))
     const quantities = new Map<string, Prisma.Decimal>()
     const items = input.items.map((item) => {
-      if (!byId.has(item.productId)) throw new BusinessError('Producto no encontrado o inactivo', 404)
+      const product = byId.get(item.productId)
+      if (!product) throw new BusinessError('Producto no encontrado o inactivo', 404)
       quantities.set(item.productId, (quantities.get(item.productId) ?? decimal(0)).plus(item.quantity))
       const subtotal = money(decimal(item.quantity).times(item.unitPrice))
       if (subtotal === 0) throw new BusinessError('El subtotal de cada producto debe ser mayor a 0')
-      return { ...item, subtotal }
+      return { ...item, subtotal, unitCost: product.costPrice }
     })
     const total = money(items.reduce((sum, item) => sum.plus(item.subtotal), decimal(0)))
     const paid = input.payment?.amount ?? 0

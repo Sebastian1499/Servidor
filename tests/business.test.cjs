@@ -20,9 +20,9 @@ function loadTypeScript(file, dependencies = {}) {
 function createDatabase() {
   let state = {
     products: [
-      { id: 'p1', distributorId: 'd1', active: true, name: 'Producto', stock: 5 },
-      { id: 'p2', distributorId: 'd2', active: true, name: 'Ajeno', stock: 20 },
-      { id: 'p3', distributorId: 'd1', active: true, name: 'Otro', stock: 1 },
+      { id: 'p1', distributorId: 'd1', active: true, name: 'Producto', stock: 5, costPrice: 4 },
+      { id: 'p2', distributorId: 'd2', active: true, name: 'Ajeno', stock: 20, costPrice: 4 },
+      { id: 'p3', distributorId: 'd1', active: true, name: 'Otro', stock: 1, costPrice: 4 },
     ],
     customers: [{ id: 'c1', distributorId: 'd1', active: true, creditBalance: 0 }],
     sales: [], movements: [], payments: [],
@@ -107,6 +107,7 @@ test('venta agrupa productos repetidos, registra salida y actualiza crédito y p
   })
   assert.equal(sale.status, 'PARTIAL')
   assert.equal(sale.pendingAmount, 20)
+  assert.equal(sale.items[0].unitCost, 4)
   assert.equal(db.state.products[0].stock, 2)
   assert.equal(db.state.movements[0].quantity, 3)
   assert.equal(db.state.movements[0].type, 'OUT')
@@ -327,10 +328,11 @@ test('meses respetan calendario local, años, ventas canceladas y precisión; Ex
   const previous = process.env.TZ
   process.env.TZ = 'America/Bogota'
   try {
-    const { yearPeriod, groupMonthlySales, formatMonthlyTotal, monthlySalesRows } = loadTypeScript('lib/monthly-sales.ts')
+    const { yearPeriod, groupMonthlySales, formatMonthlyTotal, monthlySalesRows } = loadTypeScript('lib/monthly-sales.ts', { '@/lib/profit': loadTypeScript('lib/profit.ts') })
     assert.deepEqual(yearPeriod(2026), { start: '2026-01-01T05:00:00.000Z', end: '2027-01-01T05:00:00.000Z' })
     const sale = (id, createdAt, totalAmount, status = 'PAID') => ({
       id, createdAt, totalAmount, paidAmount: 0.1, status, customer: null,
+      items: [{ quantity: 1, subtotal: totalAmount, unitCost: 0.05, product: { costPrice: 9 } }],
     })
     const sales = [
       sale('dec', '2027-01-01T04:59:59Z', 0.1),
@@ -342,6 +344,9 @@ test('meses respetan calendario local, años, ventas canceladas y precisión; Ex
     assert.equal(months[11].sales.length, 2)
     assert.equal(months[11].total.toString(), '0.3')
     assert.equal(formatMonthlyTotal(months[11].total), '0,30')
+    assert.equal(months[11].profit.toString(), '0.2')
+    assert.equal(months[11].estimated, false)
+    assert.equal(formatMonthlyTotal(require('decimal.js')('-0.05')), '-0,05')
     assert.equal(months[0].sales.length, 0)
     const rows = monthlySalesRows(months[11].sales)
     assert.equal(rows.length, 3)
@@ -352,7 +357,7 @@ test('meses respetan calendario local, años, ventas canceladas y precisión; Ex
     const files = require('fflate').unzipSync(new Uint8Array(bytes))
     const xml = new TextDecoder().decode(files['xl/worksheets/sheet1.xml'])
     const strings = new TextDecoder().decode(files['xl/sharedStrings.xml'])
-    assert.match(xml, /dimension ref="A1:G3"/)
+    assert.match(xml, /dimension ref="A1:I3"/)
     assert.match(strings, /dec2/)
     assert.doesNotMatch(strings, /cancel/)
     assert.ok(files['[Content_Types].xml'])
@@ -413,6 +418,71 @@ test('editar precios conserva los demás datos y exige permisos y producto activ
   assert.equal(products[2].salePrice, 2)
 })
 
+test('la ganancia usa el costo guardado para ventas nuevas y estima las anteriores', () => {
+  const { saleProfit } = loadTypeScript('lib/profit.ts')
+  const product = { costPrice: 20 }
+  const current = [{ quantity: 2, subtotal: 30, unitCost: 10, product }]
+  const old = [{ quantity: 2, subtotal: 30, unitCost: null, product }]
+  assert.equal(saleProfit(current).total.toString(), '10')
+  assert.equal(saleProfit(current).estimated, false)
+  assert.equal(saleProfit(old).total.toString(), '-10')
+  assert.equal(saleProfit(old).estimated, true)
+  product.costPrice = 25
+  assert.equal(saleProfit(current).total.toString(), '10')
+  assert.equal(saleProfit(old).total.toString(), '-20')
+  assert.equal(saleProfit([{ quantity: 0.5, subtotal: 0.03, unitCost: 0.05, product }]).total.toString(), '0')
+  const { groupMonthlySales, monthlySalesRows } = loadTypeScript('lib/monthly-sales.ts', { '@/lib/profit': { saleProfit } })
+  const sale = { id: 'legacy', createdAt: new Date(2026, 11, 3).toISOString(), totalAmount: 30, paidAmount: 30, status: 'PAID', customer: null, items: old }
+  const month = groupMonthlySales([sale], 2026)[11]
+  assert.equal(month.estimated, true)
+  assert.equal(month.profit.toString(), '-20')
+  const row = monthlySalesRows([sale])[1]
+  assert.equal(row[7], -20)
+  assert.equal(row[8], 'Estimada: costo actual')
+})
+
+test('retirar producto exige permisos, distribuidora y stock cero sin borrar historial', async () => {
+  const { BusinessError } = setup()
+  let user = { distributorId: 'd1', role: 'MANAGER', isSuperAdmin: false }
+  const products = [
+    { id: 'p1', distributorId: 'd1', active: true, stock: 0 },
+    { id: 'p2', distributorId: 'd1', active: true, stock: 2 },
+    { id: 'p3', distributorId: 'd2', active: true, stock: 0 },
+  ]
+  const history = [{ productId: 'p1', saleId: 's1' }]
+  const matches = (entry, where) => Object.entries(where).every(([key, value]) => entry[key] === value)
+  const db = { product: {
+    updateMany: async ({ where, data }) => {
+      const entries = products.filter((p) => matches(p, where))
+      entries.forEach((p) => Object.assign(p, data))
+      return { count: entries.length }
+    },
+    findFirst: async ({ where }) => products.find((p) => matches(p, where)) ?? null,
+  } }
+  const api = loadTypeScript('lib/api.ts', {
+    'next/server': { NextResponse: { json: (body, options) => ({ body, status: options.status }) } },
+    '@/lib/auth': { getActiveUser: async () => user },
+    '@/lib/business': { BusinessError },
+    '@/lib/permissions': loadTypeScript('lib/permissions.ts'),
+  })
+  const { POST } = loadTypeScript('app/api/products/[id]/deactivate/route.ts', {
+    '@/lib/api': api, '@/lib/business': { BusinessError }, '@/lib/db': { db },
+  })
+  const request = (id) => POST(new Request('http://localhost/api', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+  }), { params: Promise.resolve({ id }) })
+  user = { ...user, role: 'STAFF' }
+  assert.equal((await request('p1')).status, 403)
+  user = { ...user, role: 'MANAGER' }
+  assert.equal((await request('p2')).status, 409)
+  assert.equal((await request('p3')).status, 404)
+  assert.equal((await request('p1')).status, 201)
+  assert.equal((await request('p1')).status, 404)
+  assert.equal(products[0].active, false)
+  assert.equal(products[1].active, true)
+  assert.deepEqual(history, [{ productId: 'p1', saleId: 's1' }])
+})
+
 test('el validador de movimientos admite ambas modalidades de ajuste', () => {
   const { CreateInventoryMovementSchema } = loadTypeScript('lib/validators/inventory.ts')
   assert.equal(CreateInventoryMovementSchema.safeParse({ productId: 'p1', type: 'IN', quantity: 1 }).success, true)
@@ -438,7 +508,10 @@ test('resumen calcula el periodo, cartera total y agotados para la distribuidora
   const calls = {}
   const { BusinessError } = setup()
   const db = {
-    sale: { aggregate: async (query) => { calls.sales = query; return { _sum: { totalAmount: 40 } } } },
+    sale: {
+      aggregate: async (query) => { calls.sales = query; return { _sum: { totalAmount: 40 } } },
+      findMany: async (query) => { calls.profits = query; return [{ items: [{ quantity: 2, subtotal: 40, unitCost: null, product: { costPrice: 5 } }] }] },
+    },
     payment: { aggregate: async (query) => { calls.payments = query; return { _sum: { amount: 0.1 + 0.2 } } } },
     product: { count: async (query) => { calls.products = query; return 2 } },
   }
@@ -450,12 +523,16 @@ test('resumen calcula el periodo, cartera total y agotados para la distribuidora
     } },
     '@/lib/business': { BusinessError },
     '@/lib/db': { db },
+    '@/lib/profit': loadTypeScript('lib/profit.ts'),
   })
   const result = await GET(new Request('http://localhost/api/summary?start=2026-12-01T00:00:00Z&end=2026-12-10T00:00:00Z'))
   assert.equal(result.salesTotal.toString(), '40')
   assert.equal(result.collectedTotal.toString(), '0.3')
   assert.equal(result.pendingTotal.toString(), '9')
   assert.equal(result.outOfStock, 2)
+  assert.equal(result.profitTotal.toString(), '30')
+  assert.equal(result.profitEstimated, true)
+  assert.equal(calls.profits.where.distributorId, 'd1')
   assert.equal(calls.sales.where.distributorId, 'd1')
   assert.deepEqual(calls.sales.where.OR, [{ customerId: null }, { customer: { distributorId: 'd1' } }])
   assert.equal(calls.sales.where.status.not, 'CANCELLED')

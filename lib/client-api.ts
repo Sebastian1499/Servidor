@@ -23,6 +23,10 @@ export interface SaleRecord {
   status: 'PENDING' | 'PAID' | 'PARTIAL' | 'CREDIT' | 'CANCELLED'
 }
 
+export interface ProfitSaleRecord extends SaleRecord {
+  items: { quantity: number; subtotal: number; unitCost: number | null; product: { costPrice: number } }[]
+}
+
 export interface OutstandingSale extends Omit<SaleRecord, 'customer'> {
   customer: { id: string; businessName: string } | null
 }
@@ -38,6 +42,8 @@ export interface Summary {
   collectedTotal: number
   pendingTotal: number
   outOfStock: number
+  profitTotal: number
+  profitEstimated: boolean
 }
 
 export async function apiRequest<T>(url: string, body?: unknown): Promise<T> {

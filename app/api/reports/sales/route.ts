@@ -25,6 +25,7 @@ export async function GET(request: Request) {
       select: {
         id: true, createdAt: true, totalAmount: true, paidAmount: true, status: true,
         customer: { select: { businessName: true } },
+        items: { select: { quantity: true, subtotal: true, unitCost: true, product: { select: { costPrice: true } } } },
       },
       orderBy: { createdAt: 'desc' },
     })
