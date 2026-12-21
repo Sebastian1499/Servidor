@@ -272,6 +272,12 @@ desaparecen de la lista pendiente. El resumen calcula ventas y pagos desde el
 inicio del mes actual hasta la hora de consulta, usando la zona horaria del
 dispositivo. La cartera representa el saldo pendiente actual de todas las
 ventas, no solo las del mes. Las ventas canceladas y sus pagos se excluyen.
+En «Ventas por mes» se pueden consultar los totales por año y descargar un
+archivo Excel por mes, con una fila por venta. Las fechas y límites de cada mes
+usan la zona horaria del dispositivo; los abonos, saldos y estados del archivo
+son los actuales, no los que había al terminar el mes. La consulta excluye las
+ventas canceladas y no crea un cierre contable. Usa «Actualizar» para consultar
+los datos nuevamente.
 El indicador de inventario muestra productos activos agotados (stock igual o
 inferior a cero); no pretende estimar un punto de reposición.
 

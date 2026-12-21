@@ -302,6 +302,66 @@ test('consultas de productos, clientes y ventas filtran por distribuidora activa
   assert.deepEqual(calls[2].where, { distributorId: 'tenant-activo', OR: [{ customerId: null }, { customer: { distributorId: 'tenant-activo' } }] })
 })
 
+test('reporte de ventas valida período y consulta solo ventas no canceladas de la distribuidora', async () => {
+  const { BusinessError } = setup()
+  let query
+  const { GET } = loadTypeScript('app/api/reports/sales/route.ts', {
+    '@/lib/api': { getBusiness: (action) => action('d1') },
+    '@/lib/business': { BusinessError },
+    '@/lib/db': { db: { sale: { findMany: async (value) => { query = value; return [] } } } },
+  })
+  const request = (queryString) => new Request(`http://localhost/api/reports/sales${queryString}`)
+  await assert.rejects(GET(request('')), /período es obligatorio/)
+  await assert.rejects(GET(request('?start=invalid&end=2027-01-01')), /período debe ser válido/)
+  await assert.rejects(GET(request('?start=2025-01-01&end=2027-01-01')), /período debe ser válido/)
+  await GET(request('?start=2026-01-01T05:00:00Z&end=2027-01-01T05:00:00Z'))
+  assert.deepEqual(query.where, {
+    distributorId: 'd1',
+    OR: [{ customerId: null }, { customer: { distributorId: 'd1' } }],
+    status: { not: 'CANCELLED' },
+    createdAt: { gte: new Date('2026-01-01T05:00:00Z'), lt: new Date('2027-01-01T05:00:00Z') },
+  })
+})
+
+test('meses respetan calendario local, años, ventas canceladas y precisión; Excel contiene ventas del mes', async () => {
+  const previous = process.env.TZ
+  process.env.TZ = 'America/Bogota'
+  try {
+    const { yearPeriod, groupMonthlySales, formatMonthlyTotal, monthlySalesRows } = loadTypeScript('lib/monthly-sales.ts')
+    assert.deepEqual(yearPeriod(2026), { start: '2026-01-01T05:00:00.000Z', end: '2027-01-01T05:00:00.000Z' })
+    const sale = (id, createdAt, totalAmount, status = 'PAID') => ({
+      id, createdAt, totalAmount, paidAmount: 0.1, status, customer: null,
+    })
+    const sales = [
+      sale('dec', '2027-01-01T04:59:59Z', 0.1),
+      sale('dec2', '2026-12-10T12:00:00Z', 0.2, 'PARTIAL'),
+      sale('jan', '2027-01-01T05:00:00Z', 9),
+      sale('cancel', '2026-12-15T12:00:00Z', 20, 'CANCELLED'),
+    ]
+    const months = groupMonthlySales(sales, 2026)
+    assert.equal(months[11].sales.length, 2)
+    assert.equal(months[11].total.toString(), '0.3')
+    assert.equal(formatMonthlyTotal(months[11].total), '0,30')
+    assert.equal(months[0].sales.length, 0)
+    const rows = monthlySalesRows(months[11].sales)
+    assert.equal(rows.length, 3)
+    assert.equal(rows[1][1], 'dec')
+    assert.equal(rows[2][5], 0.1)
+    const write = require('write-excel-file/universal-single-thread').default
+    const bytes = await write(rows, { sheet: 'Ventas' }).toArrayBuffer()
+    const files = require('fflate').unzipSync(new Uint8Array(bytes))
+    const xml = new TextDecoder().decode(files['xl/worksheets/sheet1.xml'])
+    const strings = new TextDecoder().decode(files['xl/sharedStrings.xml'])
+    assert.match(xml, /dimension ref="A1:G3"/)
+    assert.match(strings, /dec2/)
+    assert.doesNotMatch(strings, /cancel/)
+    assert.ok(files['[Content_Types].xml'])
+  } finally {
+    if (previous === undefined) delete process.env.TZ
+    else process.env.TZ = previous
+  }
+})
+
 test('validador de producto rechaza precios inválidos y distribuidora suministrada', () => {
   const { CreateProductSchema } = loadTypeScript('lib/validators/product.ts')
   const product = { sku: 'A', name: 'Producto', unit: 'kg', costPrice: 1.25, salePrice: 2 }
