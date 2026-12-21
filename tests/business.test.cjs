@@ -506,6 +506,7 @@ test('cuentas pendientes excluyen saldos pagados y consultan solo la distribuido
 
 test('resumen calcula el periodo, cartera total y agotados para la distribuidora', async () => {
   const calls = {}
+  const inventory = [{ stock: 3, costPrice: new Prisma.Decimal('2.25') }, { stock: 0.5, costPrice: new Prisma.Decimal('0.10') }]
   const { BusinessError } = setup()
   const db = {
     sale: {
@@ -513,7 +514,10 @@ test('resumen calcula el periodo, cartera total y agotados para la distribuidora
       findMany: async (query) => { calls.profits = query; return [{ items: [{ quantity: 2, subtotal: 40, unitCost: null, product: { costPrice: 5 } }] }] },
     },
     payment: { aggregate: async (query) => { calls.payments = query; return { _sum: { amount: 0.1 + 0.2 } } } },
-    product: { count: async (query) => { calls.products = query; return 2 } },
+    product: {
+      count: async (query) => { calls.products = query; return 2 },
+      findMany: async (query) => { calls.inventory = query; return inventory },
+    },
   }
   const { GET } = loadTypeScript('app/api/summary/route.ts', {
     '@/lib/api': { getBusiness: (action) => action('d1') },
@@ -532,6 +536,8 @@ test('resumen calcula el periodo, cartera total y agotados para la distribuidora
   assert.equal(result.outOfStock, 2)
   assert.equal(result.profitTotal.toString(), '30')
   assert.equal(result.profitEstimated, true)
+  assert.equal(result.inventoryValue.toString(), '6.8')
+  assert.deepEqual(calls.inventory, { where: { distributorId: 'd1', active: true }, select: { stock: true, costPrice: true } })
   assert.equal(calls.profits.where.distributorId, 'd1')
   assert.equal(calls.sales.where.distributorId, 'd1')
   assert.deepEqual(calls.sales.where.OR, [{ customerId: null }, { customer: { distributorId: 'd1' } }])
@@ -542,6 +548,12 @@ test('resumen calcula el periodo, cartera total y agotados para la distribuidora
   assert.deepEqual(calls.payments.where.OR, [{ customerId: null }, { customer: { distributorId: 'd1' } }])
   assert.equal(calls.payments.where.paidAt.lt.toISOString(), '2026-12-10T00:00:00.000Z')
   assert.deepEqual(calls.products.where, { distributorId: 'd1', active: true, stock: { lte: 0 } })
+  inventory[0].stock = 2
+  const updated = await GET(new Request('http://localhost/api/summary?start=2026-12-01T00:00:00Z&end=2026-12-10T00:00:00Z'))
+  assert.equal(updated.inventoryValue.toString(), '4.55')
+  inventory.length = 0
+  const empty = await GET(new Request('http://localhost/api/summary?start=2026-12-01T00:00:00Z&end=2026-12-10T00:00:00Z'))
+  assert.equal(empty.inventoryValue.toString(), '0')
   await assert.rejects(GET(new Request('http://localhost/api/summary?start=2026-12-10&end=2026-12-01')), /período debe ser válido/)
 })
 

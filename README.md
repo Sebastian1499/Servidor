@@ -289,6 +289,10 @@ que incluyen esas ventas se identifican como estimadas. Las ganancias incluyen
 ventas a crédito y no representan dinero cobrado.
 El indicador de inventario muestra productos activos agotados (stock igual o
 inferior a cero); no pretende estimar un punto de reposición.
+«Inventario al costo» suma el stock de los productos activos multiplicado por
+su costo de compra actual y redondea el total a dos decimales. No representa el
+valor de venta ni el costo histórico de adquisición. Se actualiza al volver a
+abrir o recargar el resumen.
 
 Todos los importes son números con hasta dos decimales. Los subtotales se
 redondean a dos decimales por línea. Los precios de venta se proporcionan en

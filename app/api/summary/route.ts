@@ -18,7 +18,7 @@ export async function GET(request: Request) {
       throw new BusinessError('El período debe ser válido y no superar 366 días')
     }
 
-    const [sales, payments, outstanding, outOfStock, profitSales] = await Promise.all([
+    const [sales, payments, outstanding, outOfStock, profitSales, inventory] = await Promise.all([
       db.sale.aggregate({
         where: { distributorId, OR: [{ customerId: null }, { customer: { distributorId } }], status: { not: 'CANCELLED' }, createdAt: { gte: start, lt: end } },
         _sum: { totalAmount: true },
@@ -37,6 +37,10 @@ export async function GET(request: Request) {
         where: { distributorId, OR: [{ customerId: null }, { customer: { distributorId } }], status: { not: 'CANCELLED' } },
         select: { items: { select: { quantity: true, subtotal: true, unitCost: true, product: { select: { costPrice: true } } } } },
       }),
+      db.product.findMany({
+        where: { distributorId, active: true },
+        select: { stock: true, costPrice: true },
+      }),
     ])
     const pending = outstanding.reduce(
       (sum, sale) => sum.plus(sale.totalAmount).minus(sale.paidAmount),
@@ -44,6 +48,10 @@ export async function GET(request: Request) {
     )
     const profits = profitSales.map((sale) => saleProfit(sale.items))
     const profitTotal = profits.reduce((sum, profit) => sum.plus(profit.total.toString()), new Prisma.Decimal(0))
+    const inventoryValue = inventory.reduce(
+      (sum, product) => sum.plus(new Prisma.Decimal(product.stock).times(product.costPrice)),
+      new Prisma.Decimal(0),
+    ).toDecimalPlaces(2)
     return {
       salesTotal: new Prisma.Decimal(sales._sum.totalAmount ?? 0).toDecimalPlaces(2),
       collectedTotal: new Prisma.Decimal(payments._sum.amount ?? 0).toDecimalPlaces(2),
@@ -51,6 +59,7 @@ export async function GET(request: Request) {
       outOfStock,
       profitTotal,
       profitEstimated: profits.some((profit) => profit.estimated),
+      inventoryValue,
     }
   })
 }

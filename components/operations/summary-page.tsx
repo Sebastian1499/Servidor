@@ -23,6 +23,7 @@ export function SummaryPage() {
     { title: 'Cartera pendiente', value: formatAmount(summary.pendingTotal), description: 'Saldo actual de todas las ventas', href: '/accounts', action: 'Gestionar cobros' },
     { title: 'Productos agotados', value: String(summary.outOfStock), description: 'Stock igual o inferior a cero', href: '/inventory', action: 'Revisar inventario' },
     { title: 'Ganancia bruta total', value: formatAmount(summary.profitTotal), description: summary.profitEstimated ? 'Todas las ventas; incluye costos estimados' : 'Todas las ventas registradas', href: '/sales', action: 'Ver ventas' },
+    { title: 'Inventario al costo', value: formatAmount(summary.inventoryValue), description: 'Stock actual multiplicado por el costo de compra', href: '/inventory', action: 'Ver inventario' },
   ]
 
   return (

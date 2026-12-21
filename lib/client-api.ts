@@ -44,6 +44,7 @@ export interface Summary {
   outOfStock: number
   profitTotal: number
   profitEstimated: boolean
+  inventoryValue: number
 }
 
 export async function apiRequest<T>(url: string, body?: unknown): Promise<T> {
