@@ -281,7 +281,7 @@ test('el formulario de venta redondea por línea y valida pagos y stock acumulad
   assert.equal('customerId' in prepareSale('', lines, '0', 'CASH', products), false)
 })
 
-test('el borrador de ticket conserva precios, subtotales y nombres largos sin cortar texto', () => {
+test('el ticket conserva precios, subtotales y nombres largos sin cortar texto', () => {
   const { createReceipt } = loadTypeScript('lib/receipt.ts', {
     '@/lib/client-api': loadTypeScript('lib/client-api.ts'),
     '@/lib/sale-form': loadTypeScript('lib/sale-form.ts'),

@@ -38,7 +38,7 @@ select {
 }
 
 @page {
-  size: 58mm auto;
+  size: auto;
   margin: 0;
 }
 
@@ -49,9 +49,6 @@ select {
 
   .receipt-print {
     display: block;
-    position: absolute;
-    top: 0;
-    left: 0;
     width: 52mm;
     max-width: 52mm;
     padding: 0;
@@ -76,5 +73,9 @@ select {
   .receipt-total {
     display: block;
     text-align: right;
+  }
+
+  .receipt-feed {
+    height: 4.8em;
   }
 }

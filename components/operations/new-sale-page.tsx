@@ -143,15 +143,16 @@ export function NewSalePage() {
             <p className="mt-4 text-xs leading-5 text-slate-500">{customerId ? 'Si no se paga el total, el saldo quedará registrado como deuda del cliente.' : 'Si queda saldo, aparecerá en cuentas como consumidor final, sin identificar quién debe.'}</p>
             <button type="submit" className={`${primaryButton} mt-6 w-full`} disabled={saving || !products.length}>{saving ? 'Guardando venta...' : 'Guardar venta'}</button>
             <button type="button" className={`${secondaryButton} mt-3 w-full`} disabled={saving || !lines.some((line) => line.productId)} onClick={printReceipt}>Imprimir Factura</button>
-            <p className="mt-2 text-xs text-slate-500">Imprime un borrador del carrito; no registra la venta.</p>
+            <p className="mt-2 text-xs text-slate-500">Imprimir no registra la venta; usa «Guardar venta» para guardarla.</p>
           </section>
         </form>
       )}
-      {receipt && createPortal(<section className="receipt-print" aria-label="Borrador de ticket">
-        <div className="receipt-center"><strong>SML CONGELADOS</strong>{'\n'}{receipt.date}{'\n'}BORRADOR - NO ES VENTA{'\n'}Cliente: CONSUMIDOR FINAL</div>
+      {receipt && createPortal(<section className="receipt-print" aria-label="Ticket de venta">
+        <div className="receipt-center"><strong>SML CONGELADOS</strong>{'\n'}{receipt.date}{'\n'}Cliente: CONSUMIDOR FINAL</div>
         <pre>{'================================\n'}PRODUCTO{'\n'}CANT x PRECIO / SUBTOTAL{'\n'}{'--------------------------------\n'}{receipt.rows}{'\n'}{'================================\n'}</pre>
         <strong className="receipt-total">{receipt.total}</strong>
-        <div className="receipt-center">{'--------------------------------\n'}Gracias por su compra!{'\n\n\n\n\n'}</div>
+        <div className="receipt-center">{'--------------------------------\n'}Gracias por su compra!</div>
+        <div className="receipt-feed" aria-hidden="true" />
       </section>, document.body)}
     </>
   )

@@ -268,12 +268,15 @@ La acción «Retirar» solo permite productos con stock cero: los desactiva sin
 borrar movimientos ni ventas. El SKU permanece reservado y no hay una pantalla
 de reactivación.
 Las ventas se registran por defecto como consumidor final, sin crear un cliente.
-En «Nueva venta», «Imprimir Factura» imprime un borrador del carrito sin guardar
-la venta. El ticket siempre dice «CONSUMIDOR FINAL», aunque se haya seleccionado
+En «Nueva venta», «Imprimir Factura» imprime el carrito sin guardar la venta.
+El ticket siempre dice «CONSUMIDOR FINAL», aunque se haya seleccionado
 un cliente, y no tiene número de venta. Para conservar la venta hay que usar
 «Guardar venta»; después el carrito se vacía. La impresión está diseñada para
-papel de 58 mm; la compatibilidad con el controlador Generic / Text Only depende
-del navegador, controlador e impresora y debe verificarse en el equipo.
+papel de 58 mm: selecciona en Windows y en el navegador un tamaño de papel de
+58 mm de ancho y suficiente longitud para el ticket, sin encabezados ni pies del
+navegador. El tamaño y avance del papel, así como la compatibilidad con el
+controlador Generic / Text Only, dependen del navegador, controlador e impresora
+y deben verificarse en el equipo.
 Se puede seleccionar un cliente existente; si una venta sin identificar tiene
 saldo pendiente, se muestra por separado en cuentas con su identificador de
 venta, pero no identifica quién debe. En `/accounts`, cada abono se aplica a una venta concreta; las ventas saldadas
