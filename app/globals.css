@@ -32,3 +32,49 @@ textarea,
 select {
   @apply rounded border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200;
 }
+
+.receipt-print {
+  display: none;
+}
+
+@page {
+  size: 58mm auto;
+  margin: 0;
+}
+
+@media print {
+  body > :not(.receipt-print) {
+    display: none !important;
+  }
+
+  .receipt-print {
+    display: block;
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 52mm;
+    max-width: 52mm;
+    padding: 0;
+    color: #000;
+    font: 11px/1.2 'Courier New', Courier, monospace;
+    letter-spacing: -0.5px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .receipt-print pre {
+    margin: 0;
+    font: inherit;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .receipt-center {
+    text-align: center;
+  }
+
+  .receipt-total {
+    display: block;
+    text-align: right;
+  }
+}

@@ -281,6 +281,25 @@ test('el formulario de venta redondea por línea y valida pagos y stock acumulad
   assert.equal('customerId' in prepareSale('', lines, '0', 'CASH', products), false)
 })
 
+test('el borrador de ticket conserva precios, subtotales y nombres largos sin cortar texto', () => {
+  const { createReceipt } = loadTypeScript('lib/receipt.ts', {
+    '@/lib/client-api': loadTypeScript('lib/client-api.ts'),
+    '@/lib/sale-form': loadTypeScript('lib/sale-form.ts'),
+  })
+  const products = [{ id: 'p1', name: 'Pollo congelado presentación extra larga de 2 kilos', unit: 'kg', stock: 5 }]
+  const line = { key: 0, productId: 'p1', quantity: '0.5', unitPrice: '0.05' }
+  const ticket = createReceipt([line, { ...line, key: 1 }], products)
+  assert.equal(ticket.total, 'TOTAL 0,06')
+  assert.equal(ticket.rows.split('\n').filter((row) => row.trim() === '0,03').length, 2)
+  assert.ok(ticket.rows.split('\n').every((row) => row.length <= 32))
+  assert.match(ticket.rows, /0\.5 x 0,05/)
+  assert.match(ticket.rows, /Pollo congelado presentacion/)
+  assert.match(ticket.rows, /extra larga de 2 kilos/)
+  assert.throws(() => createReceipt([], products), /Completa/)
+  assert.throws(() => createReceipt([{ ...line, productId: '' }], products), /Selecciona/)
+  assert.throws(() => createReceipt([{ ...line, unitPrice: '' }], products), /Completa/)
+})
+
 test('consultas de productos, clientes y ventas filtran por distribuidora activa', async () => {
   const calls = []
   const db = {

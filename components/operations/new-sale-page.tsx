@@ -1,9 +1,11 @@
 'use client'
 
 import Link from 'next/link'
+import { createPortal, flushSync } from 'react-dom'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { apiRequest, customerTypes, errorMessage, formatAmount, type CustomerOption, type ProductOption } from '@/lib/client-api'
 import { calculateTotal, lineSubtotal, prepareSale, type SaleLine } from '@/lib/sale-form'
+import { createReceipt } from '@/lib/receipt'
 import { inputClass, labelClass, Notice, PageHeading, primaryButton, secondaryButton } from './ui'
 
 const emptyLine = (key: number): SaleLine => ({ key, productId: '', quantity: '1', unitPrice: '' })
@@ -20,6 +22,7 @@ export function NewSalePage() {
   const [method, setMethod] = useState('CASH')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [receipt, setReceipt] = useState<{ rows: string; total: string; date: string } | null>(null)
   const nextKey = useRef(1)
 
   const load = useCallback(async () => {
@@ -38,6 +41,18 @@ export function NewSalePage() {
 
   function updateLine(key: number, patch: Partial<SaleLine>) {
     setLines((current) => current.map((line) => line.key === key ? { ...line, ...patch } : line))
+  }
+
+  function printReceipt() {
+    setError('')
+    try {
+      const ticket = createReceipt(lines, products)
+      const date = new Intl.DateTimeFormat('es-CO', { dateStyle: 'short', timeStyle: 'short' }).format(new Date())
+      flushSync(() => setReceipt({ ...ticket, date }))
+      window.print()
+    } catch (err) {
+      setError(errorMessage(err))
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -127,9 +142,17 @@ export function NewSalePage() {
             </label>
             <p className="mt-4 text-xs leading-5 text-slate-500">{customerId ? 'Si no se paga el total, el saldo quedará registrado como deuda del cliente.' : 'Si queda saldo, aparecerá en cuentas como consumidor final, sin identificar quién debe.'}</p>
             <button type="submit" className={`${primaryButton} mt-6 w-full`} disabled={saving || !products.length}>{saving ? 'Guardando venta...' : 'Guardar venta'}</button>
+            <button type="button" className={`${secondaryButton} mt-3 w-full`} disabled={saving || !lines.some((line) => line.productId)} onClick={printReceipt}>Imprimir Factura</button>
+            <p className="mt-2 text-xs text-slate-500">Imprime un borrador del carrito; no registra la venta.</p>
           </section>
         </form>
       )}
+      {receipt && createPortal(<section className="receipt-print" aria-label="Borrador de ticket">
+        <div className="receipt-center"><strong>SML CONGELADOS</strong>{'\n'}{receipt.date}{'\n'}BORRADOR - NO ES VENTA{'\n'}Cliente: CONSUMIDOR FINAL</div>
+        <pre>{'================================\n'}PRODUCTO{'\n'}CANT x PRECIO / SUBTOTAL{'\n'}{'--------------------------------\n'}{receipt.rows}{'\n'}{'================================\n'}</pre>
+        <strong className="receipt-total">{receipt.total}</strong>
+        <div className="receipt-center">{'--------------------------------\n'}Gracias por su compra!{'\n\n\n\n\n'}</div>
+      </section>, document.body)}
     </>
   )
 }
